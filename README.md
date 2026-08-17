@@ -1,4 +1,4 @@
-# ErgCoach v16 — GitHub Pages / Android PWA
+# ErgCoach v17 — GitHub Pages / Android PWA
 
 This folder is ready to publish directly as the root of a GitHub Pages repository.
 All PWA paths are relative, so it works both at `username.github.io/ergcoach/` and with a custom Pages domain.
@@ -24,3 +24,7 @@ ErgCoach data stays in the browser/PWA's local storage. Publishing a new version
 ## Concept2 sync
 
 Concept2 Logbook synchronization still requires network access and your personal Concept2 API token. If the Concept2 API rejects requests from the Pages origin because of browser CORS policy, the UI will report the sync error; that is independent of PWA installation.
+
+
+## v17 fitness-history fix
+The fitness estimate and Fitness Index now use qualifying workouts from the selected Logbook history window, including sessions from before ErgCoach was installed. The Stats tab shows how many historical sessions are currently contributing to the model.

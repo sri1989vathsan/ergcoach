@@ -1,4 +1,4 @@
-const CACHE = 'ergcoach-v16-github-pages-1';
+const CACHE = 'ergcoach-v17-github-pages-1';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e)=>{

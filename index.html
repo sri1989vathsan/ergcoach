@@ -531,11 +531,32 @@ function inferSessionZone(entry, est2kTime){
   if(entry.actualMeters>=1900 && entry.actualMeters<=2100 && entry.actualSeconds>=240 && entry.actualSeconds<=1200 && ratio>=0.82) return 'TEST';
   const hasIntervals=!!(entry.workoutDetail && entry.workoutDetail.intervals && entry.workoutDetail.intervals.length>1);
   const mins=entry.actualSeconds/60;
-  if(ratio>=0.95 && mins<=12) return 'TR';
-  if(ratio>=0.84 || (hasIntervals && ratio>=0.80)) return 'TR';
-  if(ratio>=0.75) return 'AT';
+
+  // Duration matters. A 30-60 minute continuous row must not become a TR workout
+  // merely because the current 2k seed is too slow; that circular classification was
+  // especially damaging for users importing an established Logbook.
+  if(hasIntervals){
+    if(ratio>=0.82) return 'TR';
+    if(ratio>=0.73) return 'AT';
+    if(ratio>=0.63) return 'UT1';
+    return 'UT2';
+  }
+  if(mins>=30){
+    if(ratio>=0.77) return 'AT';
+    if(ratio>=0.64) return 'UT1';
+    if(ratio>=0.52) return 'UT2';
+    return 'TECH';
+  }
+  if(mins>=15){
+    if(ratio>=0.82) return 'AT';
+    if(ratio>=0.66) return 'UT1';
+    if(ratio>=0.53) return 'UT2';
+    return 'TECH';
+  }
+  if(ratio>=0.94) return 'TR';
+  if(ratio>=0.78) return 'AT';
   if(ratio>=0.65) return 'UT1';
-  if(ratio>=0.54) return 'UT2';
+  if(ratio>=0.53) return 'UT2';
   return 'TECH';
 }
 function refreshAutoClassifications(){
@@ -601,7 +622,7 @@ function historySeed2k(){
   // definitely too slow. Interval pieces are deliberately excluded.
   const refPower=powerFromSplit(ref/4);
   const continuous=[...state.log].filter(l=>{
-    if(!l || historyAgeDays(l.date)>180 || Number(l.actualSeconds)<ref || Number(l.actualMeters)<1500) return false;
+    if(!l || historyAgeDays(l.date)>180 || Number(l.actualSeconds)<Math.max(ref,1200) || Number(l.actualMeters)<1500) return false;
     const seq=l.workoutDetail&&l.workoutDetail.intervals;
     return !(seq&&seq.length>1) && !!sessionSplit(l);
   }).map(l=>({...l,power:powerFromSplit(sessionSplit(l))})).filter(l=>l.power>refPower*1.02).sort((a,b)=>b.power-a.power);
@@ -782,11 +803,51 @@ function dateForDow(weekNum, dowIdx){
 }
 
 /* ============================= ADAPTIVE RECALIBRATION ============================= */
-function recalibrateFromSession(session){
+// Fitness and coaching now share the same Logbook history window. In v16, history
+// before profile.startDate influenced workout selection but was excluded here, so the
+// Current Fitness Estimate and Fitness Index could stay frozen even with a rich Logbook.
+function calibrationEntries(){
+  if(!state.profile) return [];
+  const todayKey=todayStr();
+  const startKey=state.profile.startDate||todayKey;
+  let cutoffKey=startKey;
+  if(state.profile.historyAdaptation!==false){
+    const lookback=Math.max(28,Math.min(180,Number(state.profile.historyLookbackDays)||56));
+    const d=localDateFromKey(todayKey); d.setDate(d.getDate()-lookback);
+    const historyCutoff=dateKeyFromObj(d);
+    if(historyCutoff<cutoffKey) cutoffKey=historyCutoff;
+  }
+  return [...state.log]
+    .filter(x=>x && x.date && x.date>=cutoffKey && x.date<=todayKey)
+    .filter(x=>Number(x.actualMeters)>=500 && Number(x.actualSeconds)>=120)
+    .sort((a,b)=>a.date.localeCompare(b.date) || String(a.id||'').localeCompare(String(b.id||'')));
+}
+
+function calibrationWeight(session,{historical=false}={}){
+  const isTest=session.type==='TEST';
+  if(isTest) return historical ? 0.65 : 0.72;
+  let w=historical ? 0.08 : 0.15;
+  const mins=Number(session.actualSeconds||0)/60;
+  // Short pieces are noisier estimates of whole-body rowing fitness unless they are
+  // explicit tests/interval sessions. Long continuous rows are more informative.
+  const intervals=session.workoutDetail&&session.workoutDetail.intervals;
+  const hasIntervals=!!(intervals&&intervals.length>1);
+  if(!hasIntervals && mins<8) w*=0.45;
+  else if(mins>=20) w*=1.12;
+  if(historical){
+    const days=ageDays(session.date);
+    // Older history still contributes, but recent rows carry more weight.
+    const recency=Math.max(0.45,Math.exp(-days/150));
+    w*=recency;
+  }
+  return Math.max(0.025,Math.min(0.22,w));
+}
+
+function recalibrateFromSession(session, options={}){
   const zone = ZONES[session.type];
-  if(!zone || session.type==='TECH') return;
+  if(!zone || session.type==='TECH') return false;
   const actualSplit = session.actualSeconds / (session.actualMeters/500);
-  if(!isFinite(actualSplit) || actualSplit<=0) return;
+  if(!isFinite(actualSplit) || actualSplit<=0) return false;
   const actualPower = powerFromSplit(actualSplit);
   let impliedP2k = actualPower/zone.pct;
 
@@ -799,39 +860,88 @@ function recalibrateFromSession(session){
   const impliedTime2k = impliedSplit2k*4;
 
   const isTest = session.type==='TEST';
-  const weight = isTest ? 0.6 : 0.15;
+  const weight = Number.isFinite(options.weight) ? options.weight : (isTest ? 0.6 : 0.15);
   const old = state.profile.est2kTime;
   const updated = old*(1-weight) + impliedTime2k*weight;
-  const maxSwing = old*0.08;
+  // Tests can legitimately move the model further; ordinary sessions remain bounded.
+  const maxSwing = old*(isTest ? 0.18 : (options.historical ? 0.055 : 0.08));
   const clamped = Math.max(old-maxSwing, Math.min(old+maxSwing, updated));
   state.profile.est2kTime = clamped;
 
-  // Track every recalibration over time so Progress can chart overall fitness
-  // growth, not just per-session split trend.
   if(!Array.isArray(state.profile.est2kHistory)) state.profile.est2kHistory = [];
-  state.profile.est2kHistory.push({ date: session.date, value: clamped });
+  state.profile.est2kHistory.push({
+    date: session.date,
+    value: clamped,
+    source: options.historical?'logbook-history':'ergcoach',
+    zone: session.type
+  });
   state.profile.est2kHistory.sort((a,b)=>a.date.localeCompare(b.date));
   if(state.profile.est2kHistory.length>300) state.profile.est2kHistory = state.profile.est2kHistory.slice(-300);
+  return true;
 }
 
 function rebuildCalibrationFromLog(){
   if(!state.profile) return;
-  let baseline = state.profile.baseline2kTime || state.profile.est2kTime;
-  // A beginner/no-test profile can be seeded by a real historical 2k from the
-  // Logbook. A user-entered formal current 2k always wins over older history.
+  const originalBaseline=Number(state.profile.baseline2kTime || state.profile.est2kTime);
+  let modelStart=originalBaseline;
+
+  // For no-test profiles, a sufficiently long continuous historical row provides a
+  // conservative floor: 2k power cannot reasonably be lower than the average power
+  // already sustained for that long. This prevents the generic beginner seed from
+  // keeping every subsequent classification artificially hard.
   const seed=historySeed2k();
   if(seed){
-    baseline=seed.seconds;
     state.profile.historySeed2kDate=seed.date;
     state.profile.historySeed2kKind=seed.kind;
+    if(seed.kind==='continuous-workout floor') modelStart=Math.min(modelStart,Number(seed.seconds));
+  }else{
+    delete state.profile.historySeed2kDate;
+    delete state.profile.historySeed2kKind;
   }
-  state.profile.est2kTime = baseline;
-  refreshAutoClassifications();
-  state.profile.est2kHistory = [{ date: state.profile.startDate, value: baseline }];
-  [...state.log]
-    .filter(x=>x && x.date>=state.profile.startDate)
-    .sort((a,b)=>a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)))
-    .forEach(recalibrateFromSession);
+
+  state.profile.est2kTime = modelStart;
+  const entries=calibrationEntries();
+  const firstDate=entries.length?entries[0].date:(state.profile.startDate||todayStr());
+  state.profile.est2kHistory = [{ date:firstDate, value:modelStart, source:'model-start' }];
+
+  let used=0, historicalUsed=0, credible=0;
+  let fitnessBaselineTime=null, fitnessBaselineDate=null;
+  const startKey=state.profile.startDate||todayStr();
+
+  for(const raw of entries){
+    const historical=raw.date<startKey;
+    // Re-infer synced/imported session intensity against the *current* estimate as
+    // the replay moves through time. This avoids freezing an old classification.
+    const auto=(raw.source==='concept2' || raw.autoClassified===true);
+    const type=auto ? inferSessionZone(raw,state.profile.est2kTime) : (ZONES[raw.type]?raw.type:inferSessionZone(raw,state.profile.est2kTime));
+    const session={...raw,type};
+    const intervals=session.workoutDetail&&session.workoutDetail.intervals;
+    const hasIntervals=!!(intervals&&intervals.length>1);
+    // Very short auto-imported pieces are poor whole-fitness estimators. Keep explicit
+    // tests and structured intervals, but ignore stray warmups/cooldowns.
+    if(auto && session.type!=='TEST' && !hasIntervals && Number(session.actualSeconds)<360) continue;
+    const changed=recalibrateFromSession(session,{historical,weight:calibrationWeight(session,{historical})});
+    if(!changed) continue;
+    used++;
+    if(historical) historicalUsed++;
+    if(session.type==='TEST') credible=3; else if(Number(session.actualSeconds)>=600) credible++;
+    // Fitness Index baseline = earliest reasonably supported point in the selected
+    // history window (or the first real test), rather than an arbitrary 11:00 seed.
+    if(fitnessBaselineTime===null && (session.type==='TEST' || credible>=3)){
+      fitnessBaselineTime=state.profile.est2kTime;
+      fitnessBaselineDate=session.date;
+    }
+  }
+
+  if(fitnessBaselineTime===null){
+    fitnessBaselineTime=originalBaseline;
+    fitnessBaselineDate=state.profile.startDate||firstDate;
+  }
+  state.profile.fitnessBaseline2kTime=fitnessBaselineTime;
+  state.profile.fitnessBaselineDate=fitnessBaselineDate;
+  state.profile.fitnessCalibrationCount=used;
+  state.profile.historicalCalibrationCount=historicalUsed;
+  state.profile.fitnessCalibrationUpdated=todayStr();
   refreshAutoClassifications();
 }
 
@@ -1782,7 +1892,7 @@ function renderLog(){
 
 function fitnessProgressMetrics(){
   const hist=(state.profile.est2kHistory||[]).filter(h=>Number.isFinite(Number(h.value))).sort((a,b)=>a.date.localeCompare(b.date));
-  const baseline=Number(state.profile.baseline2kTime || (hist[0]&&hist[0].value) || state.profile.est2kTime);
+  const baseline=Number(state.profile.fitnessBaseline2kTime || state.profile.baseline2kTime || (hist[0]&&hist[0].value) || state.profile.est2kTime);
   const current=Number(state.profile.est2kTime || baseline);
   const basePower=powerFromSplit(baseline/4);
   const currentPower=powerFromSplit(current/4);
@@ -1790,12 +1900,13 @@ function fitnessProgressMetrics(){
   const index=ratio*100;
   const powerGain=(ratio-1)*100;
   const timeGain=baseline-current;
-  const firstDate=(hist[0]&&hist[0].date)||state.profile.startDate||todayStr();
+  const firstDate=state.profile.fitnessBaselineDate || (hist[0]&&hist[0].date) || state.profile.startDate || todayStr();
   const recentCal=state.log.filter(l=>{
     const d=ageDays(l.date);
     return d>=0 && d<=42 && l.actualMeters && l.actualSeconds && inferSessionZone(l,state.profile.est2kTime)!=='TECH';
   }).length;
-  const evidence=recentCal>=8?'strong':recentCal>=4?'growing':'early';
+  const modelCount=Number(state.profile.fitnessCalibrationCount||0);
+  const evidence=Math.max(recentCal,modelCount)>=8?'strong':Math.max(recentCal,modelCount)>=4?'growing':'early';
   return {baseline,current,basePower,currentPower,index,powerGain,timeGain,firstDate,evidence,hist};
 }
 function signedPct(v){ return `${v>=0?'+':''}${v.toFixed(1)}%`; }
@@ -1831,7 +1942,7 @@ function renderProgress(){
         <div class="fitness-mini"><div class="n">${Math.round(fp.currentPower)} W</div><div class="l">current estimated 2k power</div></div>
       </div>
     </div>
-    <p class="muted" style="margin-top:9px;">Evidence: <b>${fp.evidence}</b>. This index is a coaching estimate from your Logbook and recalibration history, not a substitute for a measured 2k test.</p>`;
+    <p class="muted" style="margin-top:9px;">Evidence: <b>${fp.evidence}</b> · ${Number(state.profile.fitnessCalibrationCount||0)} workout${Number(state.profile.fitnessCalibrationCount||0)===1?'':'s'} in the fitness model${Number(state.profile.historicalCalibrationCount||0)>0?` · ${state.profile.historicalCalibrationCount} from before ErgCoach`:''}. Baseline date: <b>${fp.firstDate}</b>. This index is a coaching estimate, not a substitute for a measured 2k test.</p>`;
   wrap.appendChild(progressCard);
 
   if(fp.hist.length>=2){
@@ -1868,7 +1979,7 @@ function renderProgress(){
     <div class="zonegrid">
       ${['UT2','UT1','AT','TR'].map(z=>`<div class="zonecell"><div class="zn">${z}</div><div class="zp">${fmtSplit(zoneTargetSplit(z,est))}/500m</div></div>`).join('')}
     </div>
-    <p class="muted" style="margin-top:12px;">These update automatically as you log workouts and retest — no need to edit manually.</p>
+    <p class="muted" style="margin-top:12px;">These update automatically from the same fitness model used by adaptive coaching. Currently using <b>${Number(state.profile.fitnessCalibrationCount||0)}</b> qualifying workout${Number(state.profile.fitnessCalibrationCount||0)===1?'':'s'}${Number(state.profile.historicalCalibrationCount||0)>0?`, including <b>${state.profile.historicalCalibrationCount}</b> from before ErgCoach`:''}.</p>
   `;
   wrap.appendChild(zoneCard);
 
@@ -2359,6 +2470,7 @@ function renderSettings(){
     <select id="historyLookbackDays"><option value="28" ${Number(state.profile.historyLookbackDays)===28?'selected':''}>Last 4 weeks</option><option value="56" ${Number(state.profile.historyLookbackDays)===56?'selected':''}>Last 8 weeks</option><option value="84" ${Number(state.profile.historyLookbackDays)===84?'selected':''}>Last 12 weeks</option><option value="180" ${Number(state.profile.historyLookbackDays)===180?'selected':''}>Last 6 months</option></select>
     ${hist.established?`<div class="sync-meta"><div class="stat"><div class="val">${hist.recent28.length}</div><div class="lab">sessions / 28d</div></div><div class="stat"><div class="val">${hist.typicalMinutes?Math.round(hist.typicalMinutes)+' min':'—'}</div><div class="lab">typical session</div></div><div class="stat"><div class="val">${Math.round(hist.weeklyMinutes)} min</div><div class="lab">recent weekly load</div></div><div class="stat"><div class="val">${hist.hard7}</div><div class="lab">hard / 7d</div></div></div>`:'<div class="note" style="margin-top:10px;">Sync or import at least four recent workouts and ErgCoach will start anchoring the plan to your actual training history.</div>'}
     ${state.profile.historySeed2kDate?`<div class="note info" style="margin-top:10px;">Pace estimate seeded from Logbook (${state.profile.historySeed2kKind||'historical evidence'}, ${state.profile.historySeed2kDate}). Current estimated 2k: <b>${fmtTimeMMSS(state.profile.est2kTime)}</b>.</div>`:''}
+    ${Number(state.profile.fitnessCalibrationCount||0)>0?`<div class="note good" style="margin-top:10px;">Fitness model is using <b>${state.profile.fitnessCalibrationCount}</b> qualifying workout${state.profile.fitnessCalibrationCount===1?'':'s'}${Number(state.profile.historicalCalibrationCount||0)>0?`, including <b>${state.profile.historicalCalibrationCount}</b> from before ErgCoach`:''}. Fitness Index baseline: ${state.profile.fitnessBaselineDate||state.profile.startDate}.</div>`:''}
   `;
   wrap.appendChild(adaptCard);
 

@@ -1,0 +1,2824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ErgCoach">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<title>ErgCoach — Concept2 Training</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+/* Lightweight offline chart fallback. If Chart.js cannot load (for example an
+   installed PWA used without internet), keep the app's figures visible. */
+if(typeof window.Chart==='undefined'){
+  window.Chart = class ErgCoachMiniChart {
+    constructor(target, config){
+      this.canvas = target && target.canvas ? target.canvas : target;
+      this.config = config||{};
+      this.draw();
+    }
+    destroy(){ if(this.canvas){ const c=this.canvas.getContext('2d'); c.clearRect(0,0,this.canvas.width,this.canvas.height); } }
+    draw(){
+      const canvas=this.canvas; if(!canvas || !canvas.getContext) return;
+      const parent=canvas.parentElement;
+      const cssW=Math.max(260, Math.round((parent&&parent.clientWidth)||canvas.clientWidth||320));
+      const cssH=Math.max(120, Math.round((parent&&parent.clientHeight)||canvas.clientHeight||180));
+      const dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+      canvas.width=cssW*dpr; canvas.height=cssH*dpr; canvas.style.width=cssW+'px'; canvas.style.height=cssH+'px';
+      const ctx=canvas.getContext('2d'); ctx.scale(dpr,dpr); ctx.clearRect(0,0,cssW,cssH);
+      const style=getComputedStyle(document.documentElement);
+      const muted=style.getPropertyValue('--muted').trim()||'#64748b';
+      const grid=style.getPropertyValue('--chart-grid').trim()||'#e5e7eb';
+      const text=style.getPropertyValue('--text').trim()||'#111827';
+      const cfg=this.config, data=cfg.data||{}, sets=(data.datasets||[]).filter(Boolean), labels=data.labels||[];
+      const m={l:38,r:18,t:14,b:30}, w=cssW-m.l-m.r, h=cssH-m.t-m.b;
+      ctx.font='10px Inter, sans-serif'; ctx.lineWidth=1;
+      ctx.strokeStyle=grid; ctx.fillStyle=muted;
+      for(let i=0;i<4;i++){ const y=m.t+h*i/3; ctx.beginPath();ctx.moveTo(m.l,y);ctx.lineTo(m.l+w,y);ctx.stroke(); }
+      const isBar=cfg.type==='bar'; const horizontal=isBar && cfg.options && cfg.options.indexAxis==='y';
+      const nums=sets.flatMap(ds=>(ds.data||[]).map(Number).filter(Number.isFinite));
+      if(!nums.length) return;
+      const minAll=Math.min(...nums), maxAll=Math.max(...nums); const pad=(maxAll-minAll||1)*.12;
+      const min=minAll-pad, max=maxAll+pad;
+      const xAt=i=>m.l+(labels.length<=1?w/2:(i*w/(labels.length-1)));
+      const yAt=v=>m.t+h-(v-min)/(max-min)*h;
+      if(isBar && horizontal){
+        const rowH=h/Math.max(labels.length,1); const maxV=Math.max(...nums,1);
+        labels.forEach((lab,i)=>{ ctx.fillStyle=muted; ctx.textAlign='right'; ctx.fillText(String(lab).slice(0,18),m.l-6,m.t+rowH*(i+.6)); });
+        sets.forEach((ds,si)=>{ (ds.data||[]).forEach((v,i)=>{v=Number(v);if(!Number.isFinite(v))return; const color=Array.isArray(ds.backgroundColor)?ds.backgroundColor[i]:ds.backgroundColor||ds.borderColor||'#14b8a6'; const y=m.t+rowH*i+3+si*(rowH/Math.max(sets.length,1)); const bh=Math.max(5,rowH/Math.max(sets.length,1)-5); ctx.fillStyle=color;ctx.fillRect(m.l,y,w*(v/maxV),bh);}); });
+      } else if(isBar){
+        const groups=Math.max(labels.length,1), groupW=w/groups, bw=Math.max(4,groupW/(sets.length+1));
+        sets.forEach((ds,si)=>{ (ds.data||[]).forEach((v,i)=>{v=Number(v);if(!Number.isFinite(v))return; const color=Array.isArray(ds.backgroundColor)?ds.backgroundColor[i]:ds.backgroundColor||ds.borderColor||'#14b8a6'; const x=m.l+i*groupW+(si+.5)*bw; const y=yAt(v); ctx.fillStyle=color;ctx.fillRect(x,y,bw*.8,m.t+h-y);}); });
+      } else {
+        sets.forEach(ds=>{
+          const vals=(ds.data||[]).map(v=>v===null?null:Number(v)); const own=ds.yAxisID==='y1'; let lo=min,hi=max;
+          if(own){ const ok=vals.filter(Number.isFinite); if(ok.length){lo=Math.min(...ok);hi=Math.max(...ok);const p=(hi-lo||1)*.1;lo-=p;hi+=p;} }
+          const yy=v=>m.t+h-(v-lo)/(hi-lo)*h;
+          ctx.beginPath(); let started=false; vals.forEach((v,i)=>{if(!Number.isFinite(v))return; const x=xAt(i),y=yy(v); if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);}); ctx.strokeStyle=ds.borderColor||'#14b8a6';ctx.lineWidth=2;ctx.stroke();
+          vals.forEach((v,i)=>{if(!Number.isFinite(v))return;ctx.beginPath();ctx.arc(xAt(i),yy(v),3,0,Math.PI*2);ctx.fillStyle=Array.isArray(ds.pointBackgroundColor)?ds.pointBackgroundColor[i]:(ds.pointBackgroundColor||ds.borderColor||'#14b8a6');ctx.fill();});
+        });
+      }
+      ctx.fillStyle=muted;ctx.textAlign='center';
+      const step=Math.max(1,Math.ceil(labels.length/6)); labels.forEach((lab,i)=>{if(i%step===0||i===labels.length-1)ctx.fillText(String(lab).slice(0,8),horizontal?m.l+w/2:xAt(i),cssH-8);});
+      if(sets.length>1){ let x=m.l; sets.forEach(ds=>{ctx.fillStyle=ds.borderColor||text;ctx.fillRect(x,m.t,8,8);ctx.fillStyle=muted;ctx.textAlign='left';ctx.fillText(ds.label||'',x+12,m.t+8);x+=Math.min(110,ctx.measureText(ds.label||'').width+28);}); }
+    }
+  };
+}
+</script>
+<style>
+  :root{
+    --teal:#0f766e; --teal2:#14b8a6; --teal-dark:#0b5a54; --teal-light:#e6fbf8;
+    --bg:#f3f6f6; --card:#ffffff; --text:#182634; --muted:#64748b;
+    --danger:#e11d48; --warn:#d97706; --good:#16a34a; --border:#e7ecec;
+    --shadow:0 2px 10px rgba(15,60,55,.06), 0 1px 2px rgba(15,60,55,.05);
+    --radius:16px;
+    --panel-1:#f0f7f6; --panel-2:#e6f2f0; --panel-border:#dcece9;
+    --btn-secondary-bg:#eef2f2; --input-bg:#fbfcfc; --chip-bg:#eef4f3;
+    --tabbar-bg:rgba(255,255,255,.96); --modal-bg:#ffffff; --choice-bg:#ffffff;
+    --note-bg:#fff7e0; --note-border:#fde68a; --note-text:#7c5a04;
+    --note-info-bg:var(--teal-light); --note-info-border:#99e6dc; --note-info-text:var(--teal-dark);
+    --note-error-bg:#fef1f2; --note-error-border:#fecdd3; --note-error-text:#9f1239;
+    --chart-grid:#eef2f2;
+    color-scheme: light;
+  }
+  [data-theme="dark"]{
+    color-scheme: dark;
+    --teal:#14b8a6; --teal2:#2dd4bf; --teal-dark:#5eead4; --teal-light:rgba(45,212,191,.14);
+    --bg:#0e1517; --card:#161f22; --text:#e7eef0; --muted:#8ea3a8; --border:#2a3a3d;
+    --danger:#fb7185; --warn:#f59e0b; --good:#4ade80;
+    --shadow:0 2px 12px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.3);
+    --panel-1:#1a2528; --panel-2:#16211f; --panel-border:#28393c;
+    --btn-secondary-bg:#202b2e; --input-bg:#1a2427; --chip-bg:#1c2729;
+    --tabbar-bg:rgba(18,26,28,.94); --modal-bg:#161f22; --choice-bg:#161f22;
+    --note-bg:#2a2107; --note-border:#4d3c0a; --note-text:#f2c94c;
+    --note-info-bg:rgba(45,212,191,.12); --note-info-border:#1f5c54; --note-info-text:#5eead4;
+    --note-error-bg:#2a1216; --note-error-border:#5c1f28; --note-error-text:#fb7185;
+    --chart-grid:#233032;
+  }
+  /* Accent palettes — mode (light/dark/system) and accent are independent. */
+  [data-accent="emerald"]{--teal:#059669;--teal2:#10b981;--teal-dark:#047857;--teal-light:#e8fbf3;--note-info-bg:#ecfdf5;--note-info-border:#a7f3d0;--note-info-text:#047857;}
+  [data-accent="forest"]{--teal:#15803d;--teal2:#22c55e;--teal-dark:#166534;--teal-light:#edf9f0;--note-info-bg:#f0fdf4;--note-info-border:#bbf7d0;--note-info-text:#166534;}
+  [data-accent="lime"]{--teal:#65a30d;--teal2:#84cc16;--teal-dark:#4d7c0f;--teal-light:#f4fbe7;--note-info-bg:#f7fee7;--note-info-border:#d9f99d;--note-info-text:#4d7c0f;}
+  [data-accent="amber"]{--teal:#d97706;--teal2:#f59e0b;--teal-dark:#b45309;--teal-light:#fff7e6;--note-info-bg:#fffbeb;--note-info-border:#fde68a;--note-info-text:#b45309;}
+  [data-accent="orange"]{--teal:#ea580c;--teal2:#f97316;--teal-dark:#c2410c;--teal-light:#fff1e8;--note-info-bg:#fff7ed;--note-info-border:#fed7aa;--note-info-text:#c2410c;}
+  [data-accent="coral"]{--teal:#e11d48;--teal2:#fb7185;--teal-dark:#be123c;--teal-light:#fff0f3;--note-info-bg:#fff1f3;--note-info-border:#fecdd3;--note-info-text:#be123c;}
+  [data-accent="rose"]{--teal:#db2777;--teal2:#ec4899;--teal-dark:#be185d;--teal-light:#fff0f7;--note-info-bg:#fdf2f8;--note-info-border:#fbcfe8;--note-info-text:#be185d;}
+  [data-accent="magenta"]{--teal:#c026d3;--teal2:#d946ef;--teal-dark:#a21caf;--teal-light:#fbecfd;--note-info-bg:#fdf4ff;--note-info-border:#f5d0fe;--note-info-text:#a21caf;}
+  [data-accent="violet"]{--teal:#7c3aed;--teal2:#8b5cf6;--teal-dark:#6d28d9;--teal-light:#f3efff;--note-info-bg:#f5f3ff;--note-info-border:#ddd6fe;--note-info-text:#6d28d9;}
+  [data-accent="indigo"]{--teal:#4f46e5;--teal2:#6366f1;--teal-dark:#4338ca;--teal-light:#eef0ff;--note-info-bg:#eef2ff;--note-info-border:#c7d2fe;--note-info-text:#4338ca;}
+  [data-accent="ocean"]{--teal:#2563eb;--teal2:#3b82f6;--teal-dark:#1d4ed8;--teal-light:#e8f2ff;--note-info-bg:#eff6ff;--note-info-border:#bfdbfe;--note-info-text:#1d4ed8;}
+  [data-accent="sky"]{--teal:#0284c7;--teal2:#0ea5e9;--teal-dark:#0369a1;--teal-light:#eaf8ff;--note-info-bg:#f0f9ff;--note-info-border:#bae6fd;--note-info-text:#0369a1;}
+  [data-accent="cyan"]{--teal:#0891b2;--teal2:#06b6d4;--teal-dark:#0e7490;--teal-light:#e9fbfd;--note-info-bg:#ecfeff;--note-info-border:#a5f3fc;--note-info-text:#0e7490;}
+  [data-accent="graphite"]{--teal:#475569;--teal2:#64748b;--teal-dark:#1e293b;--teal-light:#eef2f6;--note-info-bg:#f1f5f9;--note-info-border:#cbd5e1;--note-info-text:#334155;}
+  [data-theme="dark"][data-accent="emerald"]{--teal:#34d399;--teal2:#10b981;--teal-dark:#6ee7b7;--teal-light:rgba(16,185,129,.14);--note-info-bg:rgba(16,185,129,.12);--note-info-border:#166b55;--note-info-text:#6ee7b7;}
+  [data-theme="dark"][data-accent="forest"]{--teal:#4ade80;--teal2:#22c55e;--teal-dark:#86efac;--teal-light:rgba(34,197,94,.14);--note-info-bg:rgba(34,197,94,.12);--note-info-border:#1f6b3a;--note-info-text:#86efac;}
+  [data-theme="dark"][data-accent="lime"]{--teal:#a3e635;--teal2:#84cc16;--teal-dark:#bef264;--teal-light:rgba(132,204,22,.14);--note-info-bg:rgba(132,204,22,.12);--note-info-border:#526d1c;--note-info-text:#bef264;}
+  [data-theme="dark"][data-accent="amber"]{--teal:#fbbf24;--teal2:#f59e0b;--teal-dark:#fde68a;--teal-light:rgba(245,158,11,.14);--note-info-bg:rgba(245,158,11,.12);--note-info-border:#7a5712;--note-info-text:#fde68a;}
+  [data-theme="dark"][data-accent="orange"]{--teal:#fb923c;--teal2:#f97316;--teal-dark:#fdba74;--teal-light:rgba(249,115,22,.14);--note-info-bg:rgba(249,115,22,.12);--note-info-border:#7c3c16;--note-info-text:#fdba74;}
+  [data-theme="dark"][data-accent="coral"]{--teal:#fb7185;--teal2:#f43f5e;--teal-dark:#fda4af;--teal-light:rgba(244,63,94,.14);--note-info-bg:rgba(244,63,94,.12);--note-info-border:#7f1d36;--note-info-text:#fda4af;}
+  [data-theme="dark"][data-accent="rose"]{--teal:#f472b6;--teal2:#ec4899;--teal-dark:#f9a8d4;--teal-light:rgba(236,72,153,.14);--note-info-bg:rgba(236,72,153,.12);--note-info-border:#7a2453;--note-info-text:#f9a8d4;}
+  [data-theme="dark"][data-accent="magenta"]{--teal:#e879f9;--teal2:#d946ef;--teal-dark:#f0abfc;--teal-light:rgba(217,70,239,.14);--note-info-bg:rgba(217,70,239,.12);--note-info-border:#73327d;--note-info-text:#f0abfc;}
+  [data-theme="dark"][data-accent="violet"]{--teal:#a78bfa;--teal2:#8b5cf6;--teal-dark:#c4b5fd;--teal-light:rgba(139,92,246,.15);--note-info-bg:rgba(139,92,246,.12);--note-info-border:#4c3880;--note-info-text:#c4b5fd;}
+  [data-theme="dark"][data-accent="indigo"]{--teal:#818cf8;--teal2:#6366f1;--teal-dark:#a5b4fc;--teal-light:rgba(99,102,241,.15);--note-info-bg:rgba(99,102,241,.12);--note-info-border:#41437d;--note-info-text:#a5b4fc;}
+  [data-theme="dark"][data-accent="ocean"]{--teal:#60a5fa;--teal2:#3b82f6;--teal-dark:#93c5fd;--teal-light:rgba(59,130,246,.14);--note-info-bg:rgba(59,130,246,.12);--note-info-border:#285b8f;--note-info-text:#93c5fd;}
+  [data-theme="dark"][data-accent="sky"]{--teal:#38bdf8;--teal2:#0ea5e9;--teal-dark:#7dd3fc;--teal-light:rgba(14,165,233,.14);--note-info-bg:rgba(14,165,233,.12);--note-info-border:#1f5e7d;--note-info-text:#7dd3fc;}
+  [data-theme="dark"][data-accent="cyan"]{--teal:#22d3ee;--teal2:#06b6d4;--teal-dark:#67e8f9;--teal-light:rgba(6,182,212,.14);--note-info-bg:rgba(6,182,212,.12);--note-info-border:#1c6674;--note-info-text:#67e8f9;}
+  [data-theme="dark"][data-accent="graphite"]{--teal:#cbd5e1;--teal2:#94a3b8;--teal-dark:#e2e8f0;--teal-light:rgba(148,163,184,.14);--note-info-bg:rgba(148,163,184,.12);--note-info-border:#475569;--note-info-text:#e2e8f0;}
+  [data-ui="flat"]{--shadow:none;--radius:12px;}
+  [data-ui="flat"] .card{box-shadow:none;}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{margin:0;font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);padding-bottom:82px;-webkit-font-smoothing:antialiased;transition:background .2s,color .2s;}
+  header{background:linear-gradient(135deg,var(--teal) 0%,var(--teal-dark) 100%);color:#fff;padding:calc(env(safe-area-inset-top,0px) + 18px) 18px 18px;position:sticky;top:0;z-index:10;box-shadow:0 4px 14px rgba(11,90,84,.25);}
+  header .row{display:flex;align-items:center;justify-content:space-between;}
+  header h1{font-size:20px;margin:0;font-weight:800;letter-spacing:-.2px;display:flex;align-items:center;gap:8px;}
+  header .streak{background:linear-gradient(135deg,#f59e0b,#ef4444);padding:5px 12px;border-radius:999px;font-size:13px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.2);}
+  .theme-toggle{background:rgba(255,255,255,.18);border:none;color:#fff;width:32px;height:32px;border-radius:50%;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+  .theme-toggle:active{background:rgba(255,255,255,.3);}
+  .install-app{background:rgba(255,255,255,.18);border:none;color:#fff;width:32px;height:32px;border-radius:50%;font-size:15px;cursor:pointer;display:none;align-items:center;justify-content:center;font-family:inherit;}
+  .install-app.show{display:flex;}
+  .install-app:active{background:rgba(255,255,255,.3);}
+  .sync-indicator{background:rgba(255,255,255,.14);border:none;color:#fff;min-width:32px;height:32px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:800;cursor:pointer;display:none;align-items:center;gap:5px;font-family:inherit;}
+  .sync-indicator.show{display:flex;} .sync-indicator .dot{width:7px;height:7px;border-radius:50%;background:#fbbf24;box-shadow:0 0 0 3px rgba(255,255,255,.12);}
+  .sync-indicator.ok .dot{background:#86efac;} .sync-indicator.err .dot{background:#fda4af;} .sync-indicator.busy .dot{background:#fde68a;animation:pulse 1s infinite;}
+  @keyframes pulse{50%{opacity:.35;}}
+  header .row-right{display:flex;align-items:center;gap:8px;}
+  main{max-width:540px;margin:0 auto;padding:16px;}
+  .card{background:var(--card);border-radius:var(--radius);padding:18px;margin-bottom:16px;box-shadow:var(--shadow);border:1px solid var(--border);animation:fadeIn .25s ease;}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+  .card h2{margin:0 0 10px;font-size:17px;font-weight:800;letter-spacing:-.2px;}
+  .card h3{margin:0 0 8px;font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.06em;}
+  .badge{display:inline-flex;align-items:center;gap:4px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;letter-spacing:.01em;}
+  .b-UT2{background:linear-gradient(135deg,#16a34a,#22c55e);} .b-UT1{background:linear-gradient(135deg,#0891b2,#06b6d4);} .b-AT{background:linear-gradient(135deg,#d97706,#f59e0b);}
+  .b-TR{background:linear-gradient(135deg,#dc2626,#ef4444);} .b-TEST{background:linear-gradient(135deg,#7c3aed,#a855f7);} .b-TECH{background:linear-gradient(135deg,#64748b,#94a3b8);} .b-REST{background:#b6c0c0;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg,var(--teal2),var(--teal));color:#fff;border:none;padding:13px 18px;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;width:100%;text-align:center;box-shadow:0 3px 10px rgba(15,118,110,.3);transition:transform .1s ease, box-shadow .1s ease;font-family:inherit;}
+  .btn:active{transform:scale(.98);box-shadow:0 1px 4px rgba(15,118,110,.3);}
+  .btn.secondary{background:var(--btn-secondary-bg);color:var(--text);box-shadow:none;}
+  .btn.danger{background:linear-gradient(135deg,#ef4444,var(--danger));}
+  .btn.small{width:auto;padding:8px 14px;font-size:13px;}
+  label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 6px;}
+  input[type=text],input[type=number],input[type=password],select{width:100%;padding:12px 13px;border:1.5px solid var(--border);border-radius:11px;font-size:16px;font-family:inherit;background:var(--input-bg);color:var(--text);transition:border-color .15s;}
+  input[type=text]:focus,input[type=number]:focus,input[type=password]:focus,select:focus{outline:none;border-color:var(--teal2);}
+  select{padding:12px 13px;border:1.5px solid var(--border);border-radius:11px;font-size:15px;font-family:inherit;background:var(--input-bg);color:var(--text);}
+  .switch-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;} .switch-row input{width:20px;height:20px;accent-color:var(--teal);}
+  .palette-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:8px;} .palette-btn{border:1.5px solid var(--border);background:var(--choice-bg);padding:8px 4px;border-radius:12px;cursor:pointer;color:var(--text);font:inherit;font-size:10px;font-weight:700;} .palette-btn.selected{border-color:var(--teal2);box-shadow:0 0 0 2px var(--teal-light);} .palette-swatch{width:26px;height:26px;border-radius:50%;display:block;margin:0 auto 5px;border:2px solid rgba(255,255,255,.55);box-shadow:0 0 0 1px var(--border);}
+  .suggestion-grid{display:grid;gap:9px;} .suggestion{border:1px solid var(--border);background:linear-gradient(160deg,var(--panel-1),var(--panel-2));border-radius:13px;padding:12px;} .suggestion .sg-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;} .suggestion .sg-title{font-weight:800;font-size:13.5px;} .suggestion .sg-reason{font-size:12px;color:var(--muted);line-height:1.4;} .suggestion .sg-actions{display:flex;gap:7px;margin-top:9px;} .suggestion .sg-actions .btn{padding:8px 10px;font-size:12px;}
+  .sync-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;} .sync-meta .stat{padding:9px 7px;} .sync-meta .stat .val{font-size:13px;}
+  .import-preview{max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:10px;margin-top:10px;}
+
+  input[type=range]{width:100%;accent-color:var(--teal);}
+  .day-check{display:flex;flex-wrap:wrap;gap:8px;}
+  .day-check label{display:flex;align-items:center;gap:6px;background:var(--chip-bg);padding:9px 10px;border-radius:11px;margin:0;font-weight:700;color:var(--text);flex:1 1 40px;justify-content:center;font-size:13px;transition:background .15s;}
+  .day-check input{width:auto;accent-color:var(--teal);}
+  .tabbar{position:fixed;bottom:0;left:0;right:0;background:var(--tabbar-bg);backdrop-filter:blur(8px);border-top:1px solid var(--border);display:flex;z-index:10;padding-bottom:env(safe-area-inset-bottom,0px);}
+  .tabbar button{flex:1;background:none;border:none;padding:10px 1px 8px;font-size:10px;color:var(--muted);font-weight:700;font-family:inherit;transition:color .15s;}
+  .tabbar button.active{color:var(--teal);}
+  .tabbar .ic{display:block;font-size:19px;margin-bottom:2px;transition:transform .15s;}
+  .tabbar button.active .ic{transform:translateY(-2px);}
+  .stat-row{display:flex;gap:10px;}
+  .fitness-index{display:grid;grid-template-columns:1.15fr .85fr;gap:10px;align-items:stretch;margin:10px 0 4px;}
+  .fitness-index-main{padding:14px;border:1px solid var(--panel-border);background:var(--panel-1);border-radius:14px;}
+  .fitness-index-value{font-size:36px;font-weight:850;line-height:1;letter-spacing:-1.2px;color:var(--teal);}
+  .fitness-index-label{font-size:11px;color:var(--muted);margin-top:5px;font-weight:700;text-transform:uppercase;letter-spacing:.45px;}
+  .fitness-index-side{display:grid;gap:8px;}
+  .fitness-mini{padding:10px;border:1px solid var(--panel-border);background:var(--panel-1);border-radius:12px;}
+  .fitness-mini .n{font-size:18px;font-weight:800;color:var(--text);}
+  .fitness-mini .l{font-size:10px;color:var(--muted);margin-top:2px;}
+  .trend-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:999px;font-size:11px;font-weight:750;margin-top:8px;background:var(--panel-2);color:var(--teal);}
+  @media(max-width:520px){.fitness-index{grid-template-columns:1fr}.fitness-index-side{grid-template-columns:1fr 1fr}}
+  .stat{flex:1;background:linear-gradient(160deg,var(--panel-1),var(--panel-2));border-radius:12px;padding:12px 8px;text-align:center;border:1px solid var(--panel-border);}
+  .stat .val{font-size:21px;font-weight:800;color:var(--teal-dark);letter-spacing:-.3px;}
+  .stat .lab{font-size:10.5px;color:var(--muted);margin-top:3px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;}
+  .weekday{display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--border);}
+  .weekday:last-child{border-bottom:none;}
+  .weekday.is-today{background:var(--teal-light);margin:0 -10px;padding:11px 10px;border-radius:10px;border-bottom:none;}
+  .weekday .name{width:44px;font-weight:800;font-size:13px;color:var(--muted);}
+  .weekday .desc{flex:1;font-size:13px;padding:0 8px;}
+  .status{font-size:17px;}
+  .logrow{border-bottom:1px solid var(--border);padding:12px 0;font-size:13px;}
+  .logrow:last-child{border-bottom:none;}
+  .logrow .top{display:flex;justify-content:space-between;font-weight:800;align-items:center;}
+  .logrow .sub{color:var(--muted);margin-top:4px;}
+  .source-tag{font-size:10px;color:var(--teal-dark);background:var(--teal-light);padding:2px 7px;border-radius:6px;font-weight:700;margin-left:6px;}
+  .modal-bg{position:fixed;inset:0;background:rgba(10,25,25,.5);display:flex;align-items:flex-end;z-index:50;animation:fadeIn .15s ease;}
+  .modal{background:var(--modal-bg);color:var(--text);width:100%;max-width:540px;margin:0 auto;border-radius:20px 20px 0 0;padding:20px;max-height:88vh;overflow-y:auto;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 20px);}
+  .modal h2{margin-top:0;font-size:18px;}
+  .hidden{display:none !important;}
+  .muted{color:var(--muted);font-size:13px;}
+  .close-x{float:right;background:var(--btn-secondary-bg);border:none;font-size:16px;color:var(--muted);cursor:pointer;width:30px;height:30px;border-radius:50%;line-height:1;}
+  .zonegrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:8px;}
+  .zonecell{background:linear-gradient(160deg,var(--panel-1),var(--panel-2));border-radius:11px;padding:10px 12px;border:1px solid var(--panel-border);}
+  .zonecell .zn{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}
+  .zonecell .zp{font-size:16px;font-weight:800;color:var(--teal-dark);margin-top:2px;}
+  .note{background:var(--note-bg);border:1px solid var(--note-border);border-radius:12px;padding:11px 13px;font-size:13px;margin-bottom:14px;color:var(--note-text);}
+  .note.info{background:var(--note-info-bg);border-color:var(--note-info-border);color:var(--note-info-text);}
+  .note.error{background:var(--note-error-bg);border-color:var(--note-error-border);color:var(--note-error-text);}
+  .note.good{background:rgba(22,163,74,.1);border-color:rgba(22,163,74,.35);color:var(--good);}
+  .chart-wrap{position:relative;height:210px;}
+  .choice-btn{display:block;width:100%;text-align:left;padding:14px 16px;border:1.5px solid var(--border);border-radius:13px;margin-bottom:9px;background:var(--choice-bg);color:var(--text);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;transition:all .15s;}
+  .choice-btn:active{transform:scale(.99);}
+  .choice-btn.selected{border-color:var(--teal2);background:var(--teal-light);}
+  .empty{text-align:center;padding:30px 10px;color:var(--muted);}
+  .empty .emoji{font-size:36px;margin-bottom:8px;}
+  .progress-dots{display:flex;gap:4px;margin-top:2px;}
+  .progress-dots span{width:7px;height:7px;border-radius:50%;background:var(--border);}
+  .progress-dots span.on{background:var(--teal2);}
+  .onboard-progress{display:flex;gap:6px;margin-bottom:16px;}
+  .onboard-progress div{flex:1;height:4px;border-radius:3px;background:var(--border);}
+  .onboard-progress div.on{background:var(--teal2);}
+  .sync-row{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .divider{height:1px;background:var(--border);margin:16px 0;}
+  .cal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;}
+  .cal-header h2{margin:0;}
+  .cal-nav{background:var(--btn-secondary-bg);border:none;color:var(--text);width:34px;height:34px;border-radius:10px;font-size:18px;font-weight:800;cursor:pointer;font-family:inherit;}
+  .cal-nav:active{background:var(--chip-bg);}
+  .cal-dow-row{display:grid;grid-template-columns:repeat(7,1fr);margin-bottom:4px;}
+  .cal-dow{text-align:center;font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;}
+  .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;align-items:stretch;}
+  .cal-dow-row{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;}
+  .cal-cell{position:relative;aspect-ratio:1/1;min-width:0;padding:0!important;text-align:center;color:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;cursor:pointer;background:var(--chip-bg);transition:background .15s;}
+  .cal-cell:active{background:var(--panel-2);}
+  .cal-cell.empty{background:transparent;cursor:default;padding:0!important;color:inherit;}
+  .cal-cell[data-date]{min-height:40px;}
+  .cal-cell.cal-out{background:transparent;cursor:default;opacity:.35;}
+  .cal-cell.cal-today{box-shadow:inset 0 0 0 2px var(--teal2);}
+  .cal-cell.cal-missed{box-shadow:inset 0 0 0 1.5px var(--danger);}
+  .cal-daynum{font-size:12px;font-weight:700;color:var(--text);}
+  .cal-dot{width:7px;height:7px;border-radius:50%;display:block;margin-top:3px;}
+  .cal-dot-rest{background:var(--border);}
+  .cal-check{position:absolute;top:2px;right:3px;font-size:9px;color:var(--good);font-weight:800;}
+  .cal-legend{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:14px;}
+  .cal-legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);font-weight:600;}
+  .detail-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12.5px;}
+  .detail-table th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);font-weight:700;padding:6px 6px;border-bottom:1px solid var(--border);}
+  .detail-table td{padding:7px 6px;border-bottom:1px solid var(--border);color:var(--text);}
+  .detail-table tr:last-child td{border-bottom:none;}
+  .detail-table tr.total-row td{font-weight:800;background:var(--panel-1);border-bottom:2px solid var(--panel-border);}
+  .detail-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0;}
+  .detail-kpi{min-width:0;background:linear-gradient(160deg,var(--panel-1),var(--panel-2));border:1px solid var(--panel-border);border-radius:12px;padding:10px 7px;text-align:center;}
+  .detail-kpi .v{font-size:15px;font-weight:800;color:var(--teal-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .detail-kpi .l{font-size:9.5px;margin-top:3px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.035em;}
+  .detail-chart-card{background:var(--panel-1);border:1px solid var(--panel-border);border-radius:13px;padding:11px 10px;margin-top:10px;}
+  .detail-chart-card h3{margin:0 0 4px;font-size:11px;color:var(--text);}
+  .detail-chart-card .muted{font-size:11px;margin-bottom:6px;}
+  .pace-delta{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:5px 9px;margin:3px 0 5px;background:var(--teal-light);color:var(--teal-dark);font-size:11px;font-weight:800;}
+  .pace-delta.slower{background:var(--note-bg);color:var(--note-text);}
+  @media(max-width:380px){.detail-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}.palette-grid{grid-template-columns:repeat(4,minmax(0,1fr));}}
+  .logrow-clickable{cursor:pointer;}
+  .logrow-extra{color:var(--teal-dark);font-weight:600;}
+  .chevron{color:var(--muted);font-size:12px;margin-left:4px;}
+  .feedback-list{margin:0;padding:0;list-style:none;}
+  .feedback-list li{padding:6px 0;font-size:13px;display:flex;gap:8px;align-items:flex-start;border-bottom:1px solid var(--border);}
+  .feedback-list li:last-child{border-bottom:none;}
+  .feedback-list .ic{flex-shrink:0;}
+  .xtrain-item{margin-bottom:12px;}
+  .xtrain-item:last-child{margin-bottom:0;}
+  .xtrain-item b{font-size:13.5px;}
+  .recent-fb-row{padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;}
+  .recent-fb-row:last-child{border-bottom:none;}
+  .recent-fb-row .top{display:flex;justify-content:space-between;font-weight:700;margin-bottom:2px;}
+  .feedback-list-structured li{display:block;padding:10px 0;}
+  .feedback-item .fb-obs{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:13.5px;}
+  .feedback-item .fb-meaning,.feedback-item .fb-fix{margin:4px 0 0 22px;font-size:12.5px;color:var(--muted);line-height:1.45;}
+  .feedback-item .fb-fix b,.feedback-item .fb-meaning b{color:var(--text);}
+  .rings-legend{font-size:12.5px;}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="row">
+    <h1>🚣 ErgCoach</h1>
+    <div class="row-right">
+      <button class="sync-indicator" id="syncIndicator" title="Concept2 sync"><span class="dot"></span><span id="syncIndicatorText">Sync</span></button>
+      <button class="install-app" id="installAppBtn" title="Install ErgCoach" aria-label="Install ErgCoach">⬇️</button>
+      <button class="theme-toggle" id="themeToggleBtn" title="Toggle theme">🌙</button>
+      <div class="streak" id="streakBadge">🔥 0</div>
+    </div>
+  </div>
+</header>
+
+<main id="app"></main>
+
+<nav class="tabbar" id="tabbar">
+  <button data-tab="today" class="active"><span class="ic">🏠</span>Today</button>
+  <button data-tab="week"><span class="ic">📅</span>Week</button>
+  <button data-tab="calendar"><span class="ic">🗓️</span>Cal</button>
+  <button data-tab="log"><span class="ic">📝</span>Log</button>
+  <button data-tab="progress"><span class="ic">📈</span>Stats</button>
+  <button data-tab="settings"><span class="ic">⚙️</span>Setup</button>
+</nav>
+
+<div id="modalRoot"></div>
+
+<script>
+/* ============================= PWA: service worker (no-op on file://) ============================= */
+if('serviceWorker' in navigator && /^https?:/.test(location.protocol)){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).then(reg=>reg.update().catch(()=>{})).catch(()=>{});
+  });
+}
+
+/* Android/Desktop PWA installation. Chrome supplies beforeinstallprompt only
+   when the hosted app is installable; otherwise the button remains hidden. */
+let deferredInstallPrompt = null;
+const installAppBtn = document.getElementById('installAppBtn');
+function isStandaloneApp(){
+  return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+if(installAppBtn && isStandaloneApp()) installAppBtn.classList.remove('show');
+window.addEventListener('beforeinstallprompt', (event)=>{
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  if(installAppBtn && !isStandaloneApp()) installAppBtn.classList.add('show');
+});
+if(installAppBtn){
+  installAppBtn.addEventListener('click', async ()=>{
+    if(!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try{ await deferredInstallPrompt.userChoice; }catch(e){}
+    deferredInstallPrompt = null;
+    installAppBtn.classList.remove('show');
+  });
+}
+window.addEventListener('appinstalled', ()=>{
+  deferredInstallPrompt = null;
+  if(installAppBtn) installAppBtn.classList.remove('show');
+});
+
+/* ============================= STORAGE ============================= */
+const STORE_KEY = 'ergcoach_v1';
+function loadState(){
+  const raw = localStorage.getItem(STORE_KEY);
+  if(raw){ try{ return JSON.parse(raw); }catch(e){ /* fall through */ } }
+  return { profile:null, log:[], currentTab:'today' };
+}
+function saveState(){ localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+let state = loadState();
+if(!state.theme) state.theme = 'auto';
+if(!state.accent) state.accent = 'teal';
+if(!state.uiStyle) state.uiStyle = 'soft';
+if(state.profile){
+  if(typeof state.profile.c2AutoSync!=='boolean') state.profile.c2AutoSync = true;
+  if(!state.profile.c2SyncMinutes) state.profile.c2SyncMinutes = 15;
+  if(typeof state.profile.historyAdaptation!=='boolean') state.profile.historyAdaptation = true;
+  if(!state.profile.historyLookbackDays) state.profile.historyLookbackDays = 56;
+  if(!state.profile.baseline2kTime){
+    const h = Array.isArray(state.profile.est2kHistory) && state.profile.est2kHistory.length ? [...state.profile.est2kHistory].sort((a,b)=>a.date.localeCompare(b.date))[0] : null;
+    state.profile.baseline2kTime = h && h.value ? h.value : state.profile.est2kTime;
+  }
+}
+
+/* ============================= THEME ============================= */
+function effectiveTheme(){
+  if(state.theme==='auto'){
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  return state.theme;
+}
+function cssVar(name){ return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function colorWithAlpha(color, alpha){
+  const c = String(color||'').trim();
+  const hex = c.replace('#','');
+  if(/^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hex)){
+    const h = hex.length===3 ? hex.split('').map(x=>x+x).join('') : hex;
+    const n = parseInt(h,16);
+    return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${alpha})`;
+  }
+  return c;
+}
+function applyTheme(){
+  const eff = effectiveTheme();
+  document.documentElement.setAttribute('data-theme', eff);
+  document.documentElement.setAttribute('data-accent', state.accent||'teal');
+  document.documentElement.setAttribute('data-ui', state.uiStyle||'soft');
+  const btn = document.getElementById('themeToggleBtn');
+  if(btn) btn.textContent = state.theme==='auto' ? '🖥️' : (eff==='dark' ? '🌙' : '☀️');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if(meta) meta.setAttribute('content', cssVar('--teal') || '#0f766e');
+}
+if(window.matchMedia){
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ()=>{
+    if(state.theme==='auto') applyTheme();
+  });
+}
+
+/* ============================= PACE / POWER MATH =============================
+   Concept2 official relationship: Watts = 2.80 / pace_per_meter^3
+   pace_per_meter (sec/m) = split500 (sec) / 500
+*/
+function powerFromSplit(split500){
+  const paceM = split500/500;
+  return 2.80/Math.pow(paceM,3);
+}
+function splitFromPower(power){
+  return 500*Math.cbrt(2.80/power);
+}
+function fmtSplit(sec){
+  if(!isFinite(sec)||sec<=0) return '--:--';
+  const m = Math.floor(sec/60);
+  const s = (sec-m*60);
+  return m+':'+ (s<10?'0':'') + s.toFixed(1).replace(/\.0$/,'');
+}
+function fmtTimeMMSS(sec){
+  if(!isFinite(sec)||sec<0) return '--:--';
+  const m = Math.floor(sec/60);
+  const s = Math.round(sec-m*60);
+  return m+':'+(s<10?'0':'')+s;
+}
+function parseMMSS(str){
+  if(str===null || str===undefined) return null;
+  str = String(str).trim();
+  if(!str) return null;
+  if(str.includes(':')){
+    const parts = str.split(':').map(x=>Number(x));
+    if(parts.some(x=>!isFinite(x) || x<0)) return null;
+    if(parts.length===2){
+      const [m,sec] = parts;
+      if(sec>=60) return null;
+      return m*60+sec;
+    }
+    if(parts.length===3){
+      const [h,m,sec] = parts;
+      if(m>=60 || sec>=60) return null;
+      return h*3600+m*60+sec;
+    }
+    return null;
+  }
+  const v = Number(str);
+  return isFinite(v) && v>=0 ? v : null;
+}
+function localDateFromKey(key){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key||''));
+  if(!m) return null;
+  return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]), 12, 0, 0, 0);
+}
+function dateKeyFromObj(d){
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function dayOrdinal(value){
+  const d = typeof value==='string' ? localDateFromKey(value) : value;
+  if(!d) return NaN;
+  return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);
+}
+// Calendar-safe age helper used by Stats and coaching. Keeping this global avoids
+// tab-specific ReferenceErrors and uses date ordinals so DST cannot add/subtract a day.
+function ageDays(dateKey, referenceKey=todayStr()){
+  const a=dayOrdinal(referenceKey), b=dayOrdinal(dateKey);
+  if(!Number.isFinite(a) || !Number.isFinite(b)) return Infinity;
+  return Math.max(0,a-b);
+}
+
+/* Zone definitions: approx % of 2k average power, + expected RPE (1-10), used for
+   both generating targets and for adaptive recalibration. These are guideline
+   zones (similar to common UT2/UT1/AT/TR rowing pace charts) — adjust by feel. */
+const ZONES = {
+  UT2:  { label:'UT2 · Easy Steady State',   pct:0.58, rpe:3.5 },
+  TECH: { label:'Technique / Recovery',       pct:0.52, rpe:2.5 },
+  UT1:  { label:'UT1 · Steady Tempo',         pct:0.70, rpe:5.5 },
+  AT:   { label:'AT · Threshold Intervals',   pct:0.80, rpe:7 },
+  TR:   { label:'TR · Hard Intervals',        pct:0.90, rpe:8.5 },
+  TEST: { label:'Time Trial (Test)',          pct:1.00, rpe:9.5 },
+};
+function zoneTargetSplit(zoneKey, est2kTime){
+  const avg2kSplit = est2kTime/4;
+  const p2k = powerFromSplit(avg2kSplit);
+  const targetPower = p2k*ZONES[zoneKey].pct;
+  return splitFromPower(targetPower);
+}
+
+
+/* ============================= HISTORY-INFORMED ADAPTATION =============================
+   Concept2 history is useful even when a session was recorded before ErgCoach existed.
+   The functions below derive training load, typical session length and likely intensity
+   directly from the Logbook so the plan can start at the athlete's real training level. */
+function median(values){
+  const a=(values||[]).filter(Number.isFinite).sort((x,y)=>x-y);
+  if(!a.length) return null;
+  const m=Math.floor(a.length/2);
+  return a.length%2 ? a[m] : (a[m-1]+a[m])/2;
+}
+function percentile(values,p=.75){
+  const a=(values||[]).filter(Number.isFinite).sort((x,y)=>x-y);
+  if(!a.length) return null;
+  const i=Math.min(a.length-1,Math.max(0,Math.round((a.length-1)*p)));
+  return a[i];
+}
+function sessionSplit(entry){
+  if(!entry || !entry.actualMeters || !entry.actualSeconds) return null;
+  const v=entry.actualSeconds/(entry.actualMeters/500);
+  return isFinite(v)&&v>0?v:null;
+}
+function inferSessionZone(entry, est2kTime){
+  if(!entry) return 'UT2';
+  // Preserve deliberately logged ErgCoach zones; auto-classify synced/imported rows.
+  if(entry.source!=='concept2' && entry.autoClassified!==true && ZONES[entry.type]) return entry.type;
+  const split=sessionSplit(entry);
+  const est=Number(est2kTime || (state.profile&&state.profile.est2kTime));
+  if(!split || !est){
+    if(entry.actualMeters>=1900 && entry.actualMeters<=2100 && entry.actualSeconds>=240 && entry.actualSeconds<=1200) return 'TEST';
+    return entry.type&&ZONES[entry.type]?entry.type:'UT2';
+  }
+  const ratio=powerFromSplit(split)/powerFromSplit(est/4);
+  if(entry.actualMeters>=1900 && entry.actualMeters<=2100 && entry.actualSeconds>=240 && entry.actualSeconds<=1200 && ratio>=0.82) return 'TEST';
+  const hasIntervals=!!(entry.workoutDetail && entry.workoutDetail.intervals && entry.workoutDetail.intervals.length>1);
+  const mins=entry.actualSeconds/60;
+  if(ratio>=0.95 && mins<=12) return 'TR';
+  if(ratio>=0.84 || (hasIntervals && ratio>=0.80)) return 'TR';
+  if(ratio>=0.75) return 'AT';
+  if(ratio>=0.65) return 'UT1';
+  if(ratio>=0.54) return 'UT2';
+  return 'TECH';
+}
+function refreshAutoClassifications(){
+  if(!state.profile) return;
+  state.log.forEach(l=>{
+    if(l && (l.source==='concept2' || l.autoClassified===true)){
+      l.autoClassified=true;
+      l.type=inferSessionZone(l,state.profile.est2kTime);
+    }
+  });
+}
+function getTrainingHistorySignal(){
+  const disabled=!state.profile || state.profile.historyAdaptation===false;
+  const empty={enabled:!disabled,established:false,sessions:[],recent7:[],recent14:[],recent28:[],weeklySessions:0,weeklyMinutes:0,typicalMinutes:null,p75Minutes:null,typicalEasyMinutes:null,typicalHardMinutes:null,hard7:0,hard14:0,recoveryNeeded:false,reasons:[]};
+  if(disabled) return empty;
+  const lookback=Math.max(28,Math.min(180,Number(state.profile.historyLookbackDays)||56));
+  const today=localDateFromKey(todayStr());
+  const cutoff=new Date(today); cutoff.setDate(cutoff.getDate()-lookback);
+  const cutoffKey=dateKeyFromObj(cutoff);
+  const rows=[...state.log]
+    .filter(l=>l && l.date>=cutoffKey && l.date<=todayStr() && Number(l.actualSeconds)>=360 && Number(l.actualMeters)>=500)
+    .sort((a,b)=>a.date.localeCompare(b.date))
+    .map(l=>({...l,adaptiveType:inferSessionZone(l,state.profile.est2kTime),minutes:l.actualSeconds/60}));
+  const ago=(n)=>{const d=new Date(today);d.setDate(d.getDate()-n);return dateKeyFromObj(d);};
+  const recent7=rows.filter(l=>l.date>=ago(7));
+  const recent14=rows.filter(l=>l.date>=ago(14));
+  const recent28=rows.filter(l=>l.date>=ago(28));
+  const prev28=rows.filter(l=>l.date>=ago(56)&&l.date<ago(28));
+  const hard=x=>['AT','TR','TEST'].includes(x.adaptiveType);
+  const easy=x=>['UT2','UT1'].includes(x.adaptiveType);
+  const weeklyMinutes=recent28.reduce((a,b)=>a+b.minutes,0)/4;
+  const weeklySessions=recent28.length/4;
+  const typicalMinutes=median(recent28.map(x=>x.minutes)) || median(rows.map(x=>x.minutes));
+  const p75Minutes=percentile(recent28.map(x=>x.minutes),.75) || typicalMinutes;
+  const typicalEasyMinutes=median(recent28.filter(easy).map(x=>x.minutes)) || typicalMinutes;
+  const typicalHardMinutes=median(recent28.filter(hard).map(x=>x.minutes)) || null;
+  const hard7=recent7.filter(hard).length, hard14=recent14.filter(hard).length;
+  const minutes7=recent7.reduce((a,b)=>a+b.minutes,0);
+  const prev28Minutes=prev28.reduce((a,b)=>a+b.minutes,0)/4;
+  const recoveryNeeded=hard7>=2 || (weeklyMinutes>40 && minutes7>weeklyMinutes*1.30);
+  const reasons=[];
+  if(rows.length>=4){
+    reasons.push(`${recent28.length} Logbook session${recent28.length===1?'':'s'} in the last 28 days`);
+    if(typicalMinutes) reasons.push(`typical session ${Math.round(typicalMinutes)} min`);
+    if(weeklyMinutes) reasons.push(`~${Math.round(weeklyMinutes)} min/week recently`);
+    if(hard7) reasons.push(`${hard7} hard session${hard7===1?'':'s'} in the last 7 days`);
+  }
+  return {enabled:true,established:rows.length>=4,sessions:rows,recent7,recent14,recent28,prev28,weeklySessions,weeklyMinutes,prev28Minutes,typicalMinutes,p75Minutes,typicalEasyMinutes,typicalHardMinutes,hard7,hard14,minutes7,recoveryNeeded,reasons,lookback};
+}
+function historySeed2k(){
+  if(!state.profile || state.profile.hasFormalTest) return null;
+  const ref=state.profile.baseline2kTime||state.profile.est2kTime;
+  const now=localDateFromKey(todayStr());
+  const historyAgeDays=(date)=>Math.max(0,dayOrdinal(now)-dayOrdinal(localDateFromKey(date)));
+  const tests=[...state.log].filter(l=>l && l.actualMeters>=1900 && l.actualMeters<=2100 && l.actualSeconds>0 && historyAgeDays(l.date)<=540 && inferSessionZone({...l,source:'concept2',autoClassified:true},ref)==='TEST').sort((a,b)=>b.date.localeCompare(a.date));
+  if(tests.length){
+    const latest=tests[0];
+    return {seconds:latest.actualSeconds*(2000/latest.actualMeters),date:latest.date,ageDays:historyAgeDays(latest.date),kind:'2k test'};
+  }
+  // No 2k test: use only a conservative lower bound. If a recent continuous
+  // session lasted at least as long as the current estimated 2k and its average
+  // power already exceeds the estimate's 2k power, the generic estimate is
+  // definitely too slow. Interval pieces are deliberately excluded.
+  const refPower=powerFromSplit(ref/4);
+  const continuous=[...state.log].filter(l=>{
+    if(!l || historyAgeDays(l.date)>180 || Number(l.actualSeconds)<ref || Number(l.actualMeters)<1500) return false;
+    const seq=l.workoutDetail&&l.workoutDetail.intervals;
+    return !(seq&&seq.length>1) && !!sessionSplit(l);
+  }).map(l=>({...l,power:powerFromSplit(sessionSplit(l))})).filter(l=>l.power>refPower*1.02).sort((a,b)=>b.power-a.power);
+  if(!continuous.length) return null;
+  const best=continuous[0];
+  return {seconds:splitFromPower(best.power)*4,date:best.date,ageDays:historyAgeDays(best.date),kind:'continuous-workout floor'};
+}
+
+/* ============================= PROGRAM GENERATION =============================
+   Phases progress by "program week" (weeks since start).
+   Every 4th week = deload/retest week (lighter volume + optional 2k test).
+   Days per week chosen by user map onto a rotating weekly template per phase. */
+
+function getPhase(weekNum){
+  if(weekNum<=3) return 'A';
+  if(weekNum<=6) return 'B';
+  return 'C';
+}
+function isDeloadWeek(weekNum){
+  return weekNum % 4 === 0;
+}
+
+const PHASE_TEMPLATES = {
+  A: {
+    UT2:   {minutesBase:18, step:2, note:'Continuous, conversational pace. Focus on catch position and sequencing (legs–body–arms).'},
+    TECH:  {minutesBase:15, step:1, note:'Very light, low stroke rate (18-20spm). Pure technique — smooth, relaxed strokes.'},
+    interval: {type:'UT1', reps:5, work:3, rest:2, note:'5 x 3 min @ UT1, 2 min easy paddle rest. Getting used to sustained effort.'},
+    LONG:  {minutesBase:25, step:2, note:'Your longest piece of the week, easy UT2 pace throughout.'},
+  },
+  B: {
+    UT2:   {minutesBase:25, step:1.5, note:'Continuous steady state — should feel repeatable, not draining.'},
+    TECH:  {minutesBase:18, step:1, note:'Easy recovery paddle, light technique drills (pause drills optional).'},
+    interval: {type:'AT', reps:4, work:6, rest:3, note:'4 x 6 min @ AT (threshold), 3 min rest. Comfortably hard, controlled breathing.'},
+    LONG:  {minutesBase:32, step:2, note:'Longer UT1/UT2 blend — build aerobic durability.'},
+  },
+  C: {
+    UT2:   {minutesBase:30, step:1, note:'Steady aerobic base — this should feel like a solid, sustainable rhythm now.'},
+    TECH:  {minutesBase:20, step:0.5, note:'Recovery paddle. Keep it genuinely easy — this supports the harder days.'},
+    interval: {type:'TR', reps:6, work:2, rest:2, note:'6 x 2 min @ TR (hard), 2 min rest. Push the pace — this is your speed work.'},
+    LONG:  {minutesBase:38, step:1.5, note:'Longest continuous piece — mostly UT1/UT2, negative-split the last 10 min if it feels good.'},
+  }
+};
+
+function daySlotPlan(daysPerWeek){
+  const plans = {
+    3: ['UT2','interval','LONG'],
+    4: ['UT2','interval','TECH','LONG'],
+    5: ['UT2','interval','TECH','UT2','LONG'],
+    6: ['UT2','interval','TECH','UT2','interval','LONG'],
+    7: ['UT2','interval','TECH','UT2','interval','TECH','LONG'],
+  };
+  return plans[daysPerWeek] || plans[Math.max(3, Math.min(7, daysPerWeek))] || plans[4];
+}
+
+const DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+function buildWorkoutFromSlot(slotKey, weekNum, phase, deload){
+  const tpl = PHASE_TEMPLATES[phase];
+  const est2k = state.profile.est2kTime;
+  const readiness = deload ? { factor:1, reasons:[] } : getReadinessSignal();
+  const history = getTrainingHistorySignal();
+  const historyReasons = history.established ? [...history.reasons] : [];
+
+  if(slotKey==='interval'){
+    const cfg = tpl.interval;
+    // If the Logbook already contains enough high-intensity work this week, do not
+    // blindly schedule another hard day. Convert it into productive aerobic recovery.
+    if(!deload && history.established && history.recoveryNeeded && history.hard7>=2){
+      const mins=Math.max(18,Math.min(35,Math.round((history.typicalEasyMinutes||25)*0.75)));
+      return {
+        type:'UT2', title:`${mins} min recovery UT2`,
+        detail:`Adaptive substitution: your Logbook already shows ${history.hard7} hard sessions in the last 7 days, so another interval day would add fatigue faster than fitness.`,
+        targetSplit:zoneTargetSplit('UT2',est2k), structure:`${mins} minutes continuous`, estMinutes:mins,
+        estMeters:Math.round((mins*60)/zoneTargetSplit('UT2',est2k)*500),
+        readinessReasons:[...readiness.reasons,`your Logbook already contains ${history.hard7} hard sessions in the last 7 days`], readinessFactor:Math.min(readiness.factor,.9),
+        historyReasons, historyAdapted:true, adaptedFrom:'interval', pm5:{kind:'time',seconds:mins*60}
+      };
+    }
+    let reps = cfg.reps, work = cfg.work;
+    if(deload){ reps = Math.max(2, reps-2); }
+    else {
+      reps = Math.max(2, Math.round(cfg.reps * (0.8 + 0.2*readiness.factor)));
+      if(history.established && history.typicalHardMinutes){
+        const desiredWork=0.55*(cfg.reps*work)+0.45*history.typicalHardMinutes;
+        reps=Math.max(2,Math.min(cfg.reps+2,Math.round(desiredWork/work)));
+      }
+      if(history.hard7===1) reps=Math.max(2,reps-1);
+    }
+    const targetSplit = zoneTargetSplit(cfg.type, est2k);
+    return {
+      type: cfg.type, title: `${reps} x ${work} min @ ${cfg.type}`, detail: cfg.note, targetSplit,
+      structure: `${reps} reps × ${work} min work / ${cfg.rest} min rest`, estMinutes: reps*(work+cfg.rest),
+      estMeters: Math.round(reps*((work*60)/targetSplit*500)),
+      readinessReasons: readiness.reasons, readinessFactor: readiness.factor,
+      historyReasons, historyAdapted:history.established,
+      pm5: { kind:'intervalTime', reps, workSeconds:work*60, restSeconds:cfg.rest*60 },
+    };
+  }
+
+  const cfg = tpl[slotKey];
+  let minutes = cfg.minutesBase + cfg.step*(weekNum-1);
+  minutes *= deload ? .75 : readiness.factor;
+  const zoneKey = slotKey==='LONG' ? 'UT2' : slotKey;
+  if(!deload && history.established){
+    let anchor=history.typicalEasyMinutes || history.typicalMinutes;
+    if(slotKey==='LONG') anchor=Math.max(anchor||0,history.p75Minutes||0);
+    if(slotKey==='TECH') anchor=Math.min(25,Math.max(12,(history.typicalMinutes||20)*0.55));
+    if(anchor){
+      // Blend the program progression with what the athlete is already accustomed to.
+      // Early weeks lean more strongly on Logbook history so established rowers are
+      // not reset to beginner-length sessions after installing the app.
+      const historyWeight=weekNum<=2 ? .62 : .45;
+      minutes=minutes*(1-historyWeight)+anchor*historyWeight;
+    }
+    if(history.recoveryNeeded) minutes*=.88;
+  }
+  minutes = Math.max(8, Math.round(minutes));
+  const targetSplit = zoneTargetSplit(zoneKey, est2k);
+  return {
+    type: zoneKey, title: `${minutes} min continuous`, detail: cfg.note, targetSplit,
+    structure: `${minutes} minutes continuous`, estMinutes: minutes,
+    estMeters: Math.round((minutes*60)/targetSplit*500),
+    readinessReasons: readiness.reasons, readinessFactor: readiness.factor,
+    historyReasons, historyAdapted:history.established,
+    pm5: { kind:'time', seconds:minutes*60 },
+  };
+}
+function getWeekPlan(weekNum){
+  const phase = getPhase(weekNum);
+  const deload = isDeloadWeek(weekNum);
+  const days = state.profile.days;
+  const slots = daySlotPlan(days.length);
+  const plan = {};
+  for(let d=0; d<7; d++){ plan[d] = { type:'REST', title:'Rest', detail:'Full rest or light mobility/stretching.', structure:'', estMinutes:0, estMeters:0 }; }
+  const sortedDays = [...days].sort((a,b)=>a-b);
+  sortedDays.forEach((dowIdx, i)=>{
+    let slotKey = slots[i];
+    if(deload && slotKey==='interval'){
+      const est2k = state.profile.est2kTime;
+      plan[dowIdx] = {
+        type:'TEST', title:'2,000m Time Trial',
+        detail:'All-out, evenly paced 2k. This retests your fitness and recalibrates every target pace in the app.',
+        targetSplit: est2k/4,
+        structure:'2000m for time',
+        estMinutes: Math.round(est2k/60),
+        estMeters: 2000,
+        pm5: { kind:'distance', meters:2000 },
+      };
+    } else {
+      plan[dowIdx] = buildWorkoutFromSlot(slotKey, weekNum, phase, deload);
+    }
+  });
+  return { weekNum, phase, deload, plan };
+}
+
+function getProgramWeekNumber(){
+  const start = localDateFromKey(state.profile.startDate);
+  const now = localDateFromKey(todayStr());
+  const diffDays = dayOrdinal(now)-dayOrdinal(start);
+  return Math.max(1, Math.floor(diffDays/7)+1);
+}
+function todayStr(){
+  const d = new Date();
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function dowIndexToday(){
+  const js = new Date().getDay();
+  return (js+6)%7;
+}
+function dateForDow(weekNum, dowIdx){
+  const start = localDateFromKey(state.profile.startDate);
+  const startDow = (start.getDay()+6)%7;
+  const weekStart = new Date(start);
+  weekStart.setDate(start.getDate() - startDow + (weekNum-1)*7);
+  const d = new Date(weekStart);
+  d.setDate(weekStart.getDate()+dowIdx);
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+
+/* ============================= ADAPTIVE RECALIBRATION ============================= */
+function recalibrateFromSession(session){
+  const zone = ZONES[session.type];
+  if(!zone || session.type==='TECH') return;
+  const actualSplit = session.actualSeconds / (session.actualMeters/500);
+  if(!isFinite(actualSplit) || actualSplit<=0) return;
+  const actualPower = powerFromSplit(actualSplit);
+  let impliedP2k = actualPower/zone.pct;
+
+  if(typeof session.rpe==='number'){
+    const rpeDelta = zone.rpe - session.rpe;
+    const factor = 1 + Math.max(-0.06, Math.min(0.06, rpeDelta*0.02));
+    impliedP2k = impliedP2k*factor;
+  }
+  const impliedSplit2k = splitFromPower(impliedP2k);
+  const impliedTime2k = impliedSplit2k*4;
+
+  const isTest = session.type==='TEST';
+  const weight = isTest ? 0.6 : 0.15;
+  const old = state.profile.est2kTime;
+  const updated = old*(1-weight) + impliedTime2k*weight;
+  const maxSwing = old*0.08;
+  const clamped = Math.max(old-maxSwing, Math.min(old+maxSwing, updated));
+  state.profile.est2kTime = clamped;
+
+  // Track every recalibration over time so Progress can chart overall fitness
+  // growth, not just per-session split trend.
+  if(!Array.isArray(state.profile.est2kHistory)) state.profile.est2kHistory = [];
+  state.profile.est2kHistory.push({ date: session.date, value: clamped });
+  state.profile.est2kHistory.sort((a,b)=>a.date.localeCompare(b.date));
+  if(state.profile.est2kHistory.length>300) state.profile.est2kHistory = state.profile.est2kHistory.slice(-300);
+}
+
+function rebuildCalibrationFromLog(){
+  if(!state.profile) return;
+  let baseline = state.profile.baseline2kTime || state.profile.est2kTime;
+  // A beginner/no-test profile can be seeded by a real historical 2k from the
+  // Logbook. A user-entered formal current 2k always wins over older history.
+  const seed=historySeed2k();
+  if(seed){
+    baseline=seed.seconds;
+    state.profile.historySeed2kDate=seed.date;
+    state.profile.historySeed2kKind=seed.kind;
+  }
+  state.profile.est2kTime = baseline;
+  refreshAutoClassifications();
+  state.profile.est2kHistory = [{ date: state.profile.startDate, value: baseline }];
+  [...state.log]
+    .filter(x=>x && x.date>=state.profile.startDate)
+    .sort((a,b)=>a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)))
+    .forEach(recalibrateFromSession);
+  refreshAutoClassifications();
+}
+
+/* ============================= STREAK ============================= */
+function computeStreak(){
+  if(!state.profile) return 0;
+  let streak = 0;
+  let cursor = localDateFromKey(todayStr());
+  cursor.setDate(cursor.getDate()-1);
+  const start = localDateFromKey(state.profile.startDate);
+  while(dayOrdinal(cursor)>=dayOrdinal(start)){
+    const wNum = Math.max(1, Math.floor((dayOrdinal(cursor)-dayOrdinal(start))/7)+1);
+    const dowIdx = (cursor.getDay()+6)%7;
+    const { plan } = getWeekPlan(wNum);
+    const dateStr = cursor.getFullYear()+'-'+String(cursor.getMonth()+1).padStart(2,'0')+'-'+String(cursor.getDate()).padStart(2,'0');
+    const scheduled = plan[dowIdx];
+    if(scheduled.type==='REST'){ cursor.setDate(cursor.getDate()-1); continue; }
+    const logged = state.log.some(l=>l.date===dateStr);
+    if(logged){ streak++; cursor.setDate(cursor.getDate()-1); }
+    else break;
+  }
+  return streak;
+}
+
+/* ============================= CONCEPT2 LOGBOOK SYNC =============================
+   Uses a personal long-lived access token (Edit Profile > Applications >
+   "Concept2 Logbook API integration" at log.concept2.com) rather than a full
+   OAuth flow — recommended by Concept2's own docs for personal-use, read-only
+   apps, and avoids needing a backend to protect a client secret. */
+function classifyConcept2Result(r){
+  const meters=Number(r.distance), seconds=Number(r.time)/10;
+  const temp={actualMeters:meters,actualSeconds:seconds,source:'concept2',autoClassified:true,workoutDetail:null,type:'UT2'};
+  if(r.workout && r.workout.intervals) temp.workoutDetail={intervals:r.workout.intervals};
+  return inferSessionZone(temp,state.profile&&state.profile.est2kTime);
+}
+// Pulls every optional field Concept2 exposes on a result (heart rate, stroke
+// rate, calories, drag factor, interval/split breakdown) so synced sessions
+// carry the same depth of detail as ErgData itself. All fields optional —
+// only present when the PM5/ErgData actually recorded them.
+function extractConcept2Extras(r){
+  const extras = {};
+  if(r.heart_rate) extras.heartRate = r.heart_rate;
+  if(typeof r.stroke_rate === 'number') extras.strokeRate = r.stroke_rate;
+  if(typeof r.calories_total === 'number') extras.calories = r.calories_total;
+  if(typeof r.drag_factor === 'number') extras.dragFactor = r.drag_factor;
+  if(typeof r.wattminutes_total === 'number') extras.wattMinutes = r.wattminutes_total;
+  if(typeof r.stroke_count === 'number') extras.strokeCount = r.stroke_count;
+  if(r.workout && (r.workout.intervals || r.workout.splits || r.workout.targets)){
+    const norm = (arr)=> (arr||[]).map(item=>({
+      distance: item.distance,
+      time: typeof item.time==='number' ? item.time/10 : null,
+      restTime: typeof item.rest_time==='number' ? item.rest_time/10 : null,
+      restDistance: item.rest_distance,
+      strokeRate: item.stroke_rate,
+      calories: item.calories_total,
+      heartRate: item.heart_rate || null,
+    }));
+    extras.workoutDetail = {
+      intervals: r.workout.intervals ? norm(r.workout.intervals) : null,
+      splits: r.workout.splits ? norm(r.workout.splits) : null,
+      targets: r.workout.targets || null,
+    };
+  }
+  return extras;
+}
+function fmtHeartRate(hr){
+  if(!hr) return null;
+  const bits = [];
+  if(typeof hr.average==='number') bits.push(hr.average+' bpm avg');
+  if(typeof hr.max==='number') bits.push('max '+hr.max);
+  if(typeof hr.min==='number') bits.push('min '+hr.min);
+  if(typeof hr.ending==='number') bits.push('end '+hr.ending);
+  if(typeof hr.recovery==='number') bits.push('recovery '+hr.recovery);
+  if(typeof hr.rest==='number') bits.push('rest '+hr.rest);
+  return bits.length ? bits.join(' · ')+(bits[0].includes('bpm')?'':' bpm') : null;
+}
+// Short single-number form for table cells (prefers average, falls back to ending/first available)
+function shortHeartRate(hr){
+  if(!hr) return null;
+  if(typeof hr.average==='number') return hr.average;
+  if(typeof hr.ending==='number') return hr.ending;
+  if(typeof hr.max==='number') return hr.max;
+  if(typeof hr.min==='number') return hr.min;
+  return null;
+}
+let syncRuntime = { running:false, timer:null, reason:'', lastResult:null };
+async function syncConcept2(opts={}){
+  if(!state.profile) return {ok:false,error:'No profile.'};
+  if(syncRuntime.running) return {ok:false, skipped:true, error:'Sync already running.'};
+  const token = state.profile.c2Token;
+  if(!token) return {ok:false, error:'No token saved.'};
+  if(typeof navigator!=='undefined' && navigator.onLine===false) return {ok:false, skipped:true, error:'Offline.'};
+  syncRuntime.running = true; syncRuntime.reason = opts.reason||'manual'; updateSyncIndicator();
+  try{
+    // Pulls your FULL rower history (no "from" cutoff) so pre-existing ErgData
+    // workouts get imported too — not just ones logged after you set up ErgCoach.
+    // Pagination follows meta.pagination.total_pages, capped defensively.
+    const collected = [];
+    let page = 1;
+    const maxPages = 12; // first sync can import a large history; later syncs are incremental
+    const canIncrement = !opts.full && !!state.profile.c2LastSync;
+    let updatedFilter = '';
+    if(canIncrement){
+      // Ask for a small overlap so edits around the last sync boundary are not missed.
+      const since = new Date(new Date(state.profile.c2LastSync).getTime()-24*3600*1000);
+      const stamp = since.toISOString().slice(0,19).replace('T',' ');
+      updatedFilter = '&updated_after='+encodeURIComponent(stamp);
+    }
+    while(page<=maxPages){
+      const url = `https://log.concept2.com/api/users/me/results?type=rower&number=250&page=${page}${updatedFilter}`;
+      const res = await fetch(url, { headers: { 'Authorization':'Bearer '+token, 'Content-Type':'application/json', 'Accept':'application/vnd.c2logbook.v1+json' } });
+      if(!res.ok){
+        if(res.status===401) throw new Error('Token rejected (401) — generate a fresh one.');
+        throw new Error('HTTP '+res.status);
+      }
+      const body = await res.json();
+      const results = body.data || body.results || (Array.isArray(body)?body:[]);
+      collected.push(...results);
+      const totalPages = body.meta && body.meta.pagination ? body.meta.pagination.total_pages : 1;
+      if(!totalPages || page>=totalPages) break;
+      page++;
+    }
+
+    // Build new entries, oldest-first, so adaptive recalibration (applied only to
+    // sessions within your active program window) processes them in the right order.
+    // If a result matches something already logged (e.g. you typed it in manually
+    // before connecting sync), don't duplicate it — enrich it in place instead.
+    const candidates = [];
+    let enriched = 0;
+    collected.forEach(r=>{
+      if(r.type && r.type!=='rower') return;
+      const dateOnly = (r.date||'').slice(0,10);
+      const meters = r.distance;
+      const seconds = r.time/10; // Concept2 API returns time in tenths of a second
+      if(!meters || !seconds || !dateOnly) return;
+      const extras = extractConcept2Extras(r);
+      const dupIdx = state.log.findIndex(l=> l.date===dateOnly && Math.abs(l.actualMeters-meters)<5 && Math.abs(l.actualSeconds-seconds)<3);
+      if(dupIdx>-1){
+        const existing = state.log[dupIdx];
+        if(!existing.heartRate && !existing.strokeRate && !existing.workoutDetail && Object.keys(extras).length){
+          state.log[dupIdx] = { ...existing, ...extras, source: existing.source || 'concept2' };
+          enriched++;
+        }
+        return;
+      }
+      candidates.push({ id:'c2-'+r.id, date:dateOnly, type:classifyConcept2Result(r), autoClassified:true, targetSplit:null, actualMeters:meters, actualSeconds:seconds, rpe:null, notes:'', source:'concept2', ...extras });
+    });
+    candidates.sort((a,b)=>a.date.localeCompare(b.date));
+
+    let added = 0, olderThanProgram = 0;
+    candidates.forEach(entry=>{
+      state.log.push(entry);
+      if(entry.date < state.profile.startDate) olderThanProgram++;
+      added++;
+    });
+    if(added>0) rebuildCalibrationFromLog();
+    state.profile.c2LastSync = new Date().toISOString();
+    state.profile.c2LastSyncAttempt = state.profile.c2LastSync;
+    state.profile.c2LastSyncError = null;
+    saveState();
+    const result = { ok:true, added, fetchedTotal: collected.length, olderThanProgram, enriched, incremental:canIncrement };
+    syncRuntime.lastResult = result;
+    return result;
+  }catch(e){
+    const result = { ok:false, error: e.message || 'Network/CORS error — see settings note.' };
+    state.profile.c2LastSyncAttempt = new Date().toISOString();
+    state.profile.c2LastSyncError = result.error;
+    saveState();
+    syncRuntime.lastResult = result;
+    return result;
+  }finally{
+    syncRuntime.running = false; updateSyncIndicator();
+  }
+}
+
+function updateSyncIndicator(){
+  const el = document.getElementById('syncIndicator');
+  const txt = document.getElementById('syncIndicatorText');
+  if(!el || !txt) return;
+  const enabled = !!(state.profile && state.profile.c2Token);
+  el.classList.toggle('show', enabled);
+  el.classList.remove('ok','err','busy');
+  if(!enabled) return;
+  if(syncRuntime.running){ el.classList.add('busy'); txt.textContent='Syncing'; return; }
+  if(state.profile.c2LastSyncError){ el.classList.add('err'); txt.textContent='Sync !'; return; }
+  if(state.profile.c2LastSync){ el.classList.add('ok'); txt.textContent='Synced'; return; }
+  txt.textContent='Sync';
+}
+async function maybeAutoSync(reason='auto', force=false){
+  if(!state.profile || !state.profile.c2Token || state.profile.c2AutoSync===false || syncRuntime.running) return;
+  const cadence = Math.max(5, Number(state.profile.c2SyncMinutes)||15) * 60000;
+  const last = state.profile.c2LastSync ? new Date(state.profile.c2LastSync).getTime() : 0;
+  if(!force && last && Date.now()-last < cadence) return;
+  const res = await syncConcept2({reason});
+  if(res && res.ok && state.currentTab==='settings') render();
+}
+function startAutoSyncManager(){
+  if(syncRuntime.timer) clearInterval(syncRuntime.timer);
+  syncRuntime.timer = setInterval(()=>maybeAutoSync('periodic'), 5*60*1000);
+  window.addEventListener('online', ()=>maybeAutoSync('reconnected', true));
+  window.addEventListener('focus', ()=>maybeAutoSync('focus'));
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') maybeAutoSync('resume'); });
+}
+
+/* ============================= COACH: trends, feedback, recovery, cross-training =============================
+   All rule-based and deterministic (no external calls) — reads only the
+   session log already stored on-device. */
+
+function getSessionsOfType(type, excludeId){
+  return state.log.filter(l=>l.type===type && l.id!==excludeId).sort((a,b)=>a.date.localeCompare(b.date));
+}
+
+// Surfaces *why* today's target moved, based on the last few sessions of the
+// same zone — makes the adaptive engine's reasoning visible instead of silent.
+function getTrendNote(workoutType){
+  const zone = ZONES[workoutType];
+  if(!zone || workoutType==='TECH') return null;
+  const recent = getSessionsOfType(workoutType).slice(-3);
+  if(recent.length<2) return null;
+  const deltas = recent.map(l=>{
+    if(!l.targetSplit) return null;
+    const actualSplit = l.actualSeconds/(l.actualMeters/500);
+    return actualSplit - l.targetSplit;
+  }).filter(d=>d!==null);
+  if(deltas.length<2) return null;
+  const avgDelta = deltas.reduce((a,b)=>a+b,0)/deltas.length;
+  const consistent = deltas.every(d=>(d<0)===(avgDelta<0));
+  if(!consistent) return null;
+  if(avgDelta <= -2){
+    return { tone:'good', text:`You've beaten target pace on your last ${deltas.length} ${workoutType} sessions by ~${Math.abs(avgDelta).toFixed(1)}s/500m on average — today's target has been nudged to match your fitness.` };
+  }
+  if(avgDelta >= 2){
+    return { tone:'watch', text:`You've been ~${avgDelta.toFixed(1)}s/500m short of target on your last ${deltas.length} ${workoutType} sessions — today's target has eased slightly. If it still feels heavy, don't force it.` };
+  }
+  return null;
+}
+
+// Flags accumulating fatigue from RPE trending high vs. what each zone expects,
+// independent of pace (catches "feels harder than it should" before it shows up as a slower split).
+function getFatigueNote(){
+  const recent = [...state.log].filter(l=>typeof l.rpe==='number' && l.type!=='TECH').sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+  if(recent.length<3) return null;
+  const overRpe = recent.filter(l=>{
+    const zone = ZONES[l.type];
+    return zone && (l.rpe - zone.rpe) >= 2;
+  });
+  if(overRpe.length>=3){
+    return "Your last 3 sessions have all felt harder than their zone should — a sign of accumulating fatigue. Consider an easier week or an extra rest day.";
+  }
+  return null;
+}
+
+function countConsecutiveHard(){
+  const sorted = [...state.log].sort((a,b)=>b.date.localeCompare(a.date));
+  let count=0;
+  for(const l of sorted){
+    const hard = ['AT','TR','TEST'].includes(l.type) || (typeof l.rpe==='number' && l.rpe>=8);
+    if(hard) count++; else break;
+  }
+  return count;
+}
+
+// Reads recent history (completion rate, RPE-vs-zone trend, pace-vs-target
+// trend) and turns it into a single progression factor (0.75-1.2) plus the
+// plain-language reasons behind it. buildWorkoutFromSlot() uses this factor
+// to scale volume/reps up or down so the plan keeps adapting week to week
+// instead of following a fixed ramp regardless of how training is actually going.
+function getReadinessSignal(){
+  const reasons = [];
+  let factor = 1.0;
+  if(!state.profile) return { factor, reasons };
+
+  // Completion rate over the last 14 calendar days of *scheduled* (non-rest) days.
+  // Deliberately checks membership in state.profile.days (which dows are training
+  // days) rather than calling getWeekPlan/buildWorkoutFromSlot — those functions
+  // call back into getReadinessSignal(), which would recurse.
+  let scheduled = 0, completed = 0;
+  let cursor = localDateFromKey(todayStr());
+  cursor.setDate(cursor.getDate()-1);
+  const start = localDateFromKey(state.profile.startDate);
+  let daysChecked = 0;
+  while(dayOrdinal(cursor)>=dayOrdinal(start) && daysChecked<14){
+    const dowIdx = (cursor.getDay()+6)%7;
+    const dateStr = cursor.getFullYear()+'-'+String(cursor.getMonth()+1).padStart(2,'0')+'-'+String(cursor.getDate()).padStart(2,'0');
+    if(state.profile.days.includes(dowIdx)){
+      scheduled++;
+      if(state.log.some(l=>l.date===dateStr)) completed++;
+    }
+    cursor.setDate(cursor.getDate()-1);
+    daysChecked++;
+  }
+  // When history adaptation is enabled, count workouts actually completed in the
+  // period even if they happened on a different weekday than the original schedule.
+  // This prevents synced ErgData sessions from being treated as 'missed training'.
+  const histForCompletion=getTrainingHistorySignal();
+  if(scheduled>0 && histForCompletion.established){
+    completed=Math.max(completed,Math.min(scheduled,histForCompletion.recent14.length));
+  }
+  const completionRate = scheduled>0 ? completed/scheduled : 1;
+
+  // RPE-vs-zone and pace-vs-target trend across the last 5 non-technique sessions
+  const recent = [...state.log].filter(l=>l.type!=='TECH').sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+  const rpeDeltas = recent.filter(l=>typeof l.rpe==='number' && ZONES[l.type]).map(l=>l.rpe-ZONES[l.type].rpe);
+  const avgRpeDelta = rpeDeltas.length ? rpeDeltas.reduce((a,b)=>a+b,0)/rpeDeltas.length : 0;
+  const paceDeltas = recent.filter(l=>l.targetSplit).map(l=>{
+    const split = l.actualSeconds/(l.actualMeters/500);
+    return (split-l.targetSplit)/l.targetSplit;
+  });
+  const avgPaceDeltaPct = paceDeltas.length ? paceDeltas.reduce((a,b)=>a+b,0)/paceDeltas.length : 0;
+
+  if(scheduled>=3 && completionRate < 0.6){
+    factor -= 0.15;
+    reasons.push(`you've only completed ${completed}/${scheduled} scheduled sessions in the last two weeks, so volume has been eased back rather than piled on`);
+  }
+  if(rpeDeltas.length>=3 && avgRpeDelta >= 1.5){
+    factor -= 0.1;
+    reasons.push('your last few sessions have felt harder than their zone should, so the ramp has been slowed to let fatigue settle');
+  }
+  if(rpeDeltas.length>=3 && avgRpeDelta <= -1 && avgPaceDeltaPct <= -0.02 && completionRate >= 0.85){
+    factor += 0.15;
+    reasons.push("you've been consistently beating pace targets while sessions feel easier than expected, so the plan has pushed a bit further");
+  }
+  const hist=getTrainingHistorySignal();
+  if(hist.established){
+    if(hist.hard7>=2){ factor-=0.12; reasons.push(`your Logbook already has ${hist.hard7} hard sessions in the last 7 days`); }
+    else if(hist.weeklySessions>=3 && hist.recent7.length>=Math.min(3,Math.round(hist.weeklySessions)) && !hist.recoveryNeeded){ factor+=0.05; reasons.push('your Logbook shows a stable recent training rhythm, so normal progression is appropriate'); }
+    if(hist.weeklyMinutes>40 && hist.minutes7>hist.weeklyMinutes*1.3){ factor-=0.08; reasons.push('your last 7 days are already above your recent weekly volume, so extra load has been trimmed'); }
+  }
+  factor = Math.max(0.75, Math.min(1.2, factor));
+  return { factor, reasons, completionRate, avgRpeDelta, avgPaceDeltaPct };
+}
+
+// Deterministic, rule-based feedback for one session. Every item explains three
+// things: the OBSERVATION (the data that triggered it), what it MEANS, and how
+// to FIX/build on it — rather than a single flat sentence.
+function computeSessionFeedback(entry){
+  const items = [];
+  const push = (type, observation, meaning, fix)=> items.push({ type, observation, meaning, fix });
+  const zone = ZONES[entry.type];
+  const actualSplit = entry.actualSeconds/(entry.actualMeters/500);
+
+  if(entry.targetSplit && zone){
+    const delta = actualSplit - entry.targetSplit; // negative = faster than target
+    const pct = delta/entry.targetSplit;
+    if(['AT','TR','TEST'].includes(entry.type)){
+      if(pct <= -0.01){
+        push('good',
+          `You averaged ${fmtSplit(actualSplit)}/500m, ${Math.abs(delta).toFixed(1)}s under your ${fmtSplit(entry.targetSplit)}/500m target.`,
+          'Your effort zone is set below your real current fitness — the target was too easy for where you are now.',
+          "No action needed here; ErgCoach will nudge this zone's target faster automatically as this keeps happening.");
+      } else if(pct <= 0.015){
+        push('good',
+          `You averaged ${fmtSplit(actualSplit)}/500m, within 1.5% of your ${fmtSplit(entry.targetSplit)}/500m target.`,
+          'You paced this session almost exactly as prescribed.',
+          'Keep pacing this way — even, controlled efforts are what make the adaptive targets trustworthy.');
+      } else if(pct > 0.04){
+        push('improve',
+          `You averaged ${fmtSplit(actualSplit)}/500m, ${delta.toFixed(1)}s/500m slower than the ${fmtSplit(entry.targetSplit)}/500m target.`,
+          'This usually means pacing went out too hot, fatigue was already present going in, or the target is currently a bit ambitious for your fitness.',
+          'Try starting 2-3s/500m slower than target for the first third of the piece next time, and treat sleep/nutrition the night before as part of the prep.');
+      }
+    } else {
+      if(pct < -0.06){
+        push('improve',
+          `You averaged ${fmtSplit(actualSplit)}/500m, well under the easy-zone target of ${fmtSplit(entry.targetSplit)}/500m.`,
+          "Easy days done too hard blur the line between your easy and hard sessions, so neither builds the adaptation it's meant to.",
+          'Hold back deliberately next time — a slightly slower stroke and a lower stroke rate (18-20spm) will keep this an aerobic, recovery-building session.');
+      } else {
+        push('good',
+          `You averaged ${fmtSplit(actualSplit)}/500m against a ${fmtSplit(entry.targetSplit)}/500m easy-zone target.`,
+          'You stayed in the right effort zone for an easy session — this is what builds your aerobic base without adding fatigue.',
+          'Keep doing exactly this on easy days.');
+      }
+    }
+  }
+
+  if(typeof entry.rpe==='number' && zone){
+    const rpeDelta = entry.rpe - zone.rpe;
+    if(rpeDelta >= 2){
+      push('improve',
+        `This felt like RPE ${entry.rpe}/10, well above the ${zone.rpe}/10 this zone is expected to feel like.`,
+        'A higher-than-expected RPE at the same pace is usually the first sign of accumulating fatigue, poor sleep, or under-fueling — before it shows up as a slower split.',
+        'Prioritise sleep and hydration over the next day or two, and consider easing the pace slightly on your next session in this zone.');
+    } else if(rpeDelta <= -2){
+      push('good',
+        `This felt like RPE ${entry.rpe}/10, noticeably easier than the ${zone.rpe}/10 this zone is expected to feel like.`,
+        "You likely have more in the tank for this zone than the current target assumes.",
+        "Keep logging honestly — if this keeps happening, ErgCoach's targets will pick it up and adjust upward.");
+    }
+  }
+
+  const seq = entry.workoutDetail && (entry.workoutDetail.intervals || entry.workoutDetail.splits);
+  if(seq && seq.length>=2){
+    const paces = seq.filter(s=>s.distance&&s.time).map(s=>s.time/(s.distance/500));
+    if(paces.length>=2){
+      const avg = paces.reduce((a,b)=>a+b,0)/paces.length;
+      const maxDev = Math.max(...paces.map(p=>Math.abs(p-avg)));
+      if(maxDev <= 1.5){
+        push('good',
+          `Splits stayed within ${maxDev.toFixed(1)}s/500m of each other across ${paces.length} segments.`,
+          'Very even pacing means your effort was well-judged from the first stroke, rather than guessed and corrected mid-piece.',
+          'Keep using the first segment to lock in a pace you can hold, then repeat it.');
+      } else if(maxDev >= 4){
+        push('improve',
+          `Splits varied by up to ${maxDev.toFixed(1)}s/500m across ${paces.length} segments.`,
+          'Large swings rep-to-rep usually mean the effort was reactive (too hard, then backing off) rather than planned.',
+          'Pick one target split before you start and check your monitor every 250-500m to correct early, not after you\'re already off pace.');
+      }
+
+      const half = Math.floor(paces.length/2);
+      if(half>0){
+        const firstHalf = paces.slice(0,half).reduce((a,b)=>a+b,0)/half;
+        const secondHalf = paces.slice(half).reduce((a,b)=>a+b,0)/(paces.length-half);
+        if(secondHalf < firstHalf-1){
+          push('good',
+            `The second half averaged ${(firstHalf-secondHalf).toFixed(1)}s/500m faster than the first half.`,
+            'A negative split means you paced conservatively and had the fitness in reserve to finish strong — a hallmark of good race/piece management.',
+            'This is a great pattern to repeat — start marginally conservative and build.');
+        } else if(firstHalf < secondHalf-2){
+          push('improve',
+            `The first half averaged ${(secondHalf-firstHalf).toFixed(1)}s/500m faster than the second half.`,
+            "Fading late means the early pace wasn't sustainable — you spent fitness early that you needed for the finish.",
+            'Start 1-2s/500m slower than feels "right" — it should feel too easy in the first quarter if it\'s going to hold.');
+        }
+      }
+    }
+    const hrs = seq.map(s=>shortHeartRate(s.heartRate)).filter(h=>h!==null);
+    if(hrs.length>=3){
+      const mid = Math.ceil(hrs.length/2);
+      const firstH = hrs.slice(0, mid);
+      const secondH = hrs.slice(mid);
+      if(secondH.length){
+        const avgF = firstH.reduce((a,b)=>a+b,0)/firstH.length;
+        const avgS = secondH.reduce((a,b)=>a+b,0)/secondH.length;
+        if(avgS - avgF >= 8){
+          push('improve',
+            `Heart rate drifted up ~${Math.round(avgS-avgF)} bpm from the first half to the second half while pace held steady.`,
+            "This 'cardiovascular drift' usually points to dehydration, heat, or under-fueling making the same pace cost more effort over time.",
+            'Hydrate well in the hours before rowing, and if this pattern continues, ease your starting pace slightly so effort matches the whole piece, not just the start.');
+        }
+      }
+    }
+  }
+
+  if(items.length===0){
+    push('good', 'Session logged with no major red flags in pace, RPE, or pacing consistency.', "There's nothing here to worry about.", 'Keep the consistency going — that alone is the biggest driver of progress at this stage.');
+  }
+  return {
+    items,
+    good: items.filter(i=>i.type==='good'),
+    improve: items.filter(i=>i.type==='improve'),
+  };
+}
+function shortFeedbackLine(entry){
+  const { good, improve } = computeSessionFeedback(entry);
+  const item = improve[0] || good[0];
+  return item ? item.observation+' '+item.meaning : '';
+}
+
+function getRecoveryTips(){
+  const sorted = [...state.log].sort((a,b)=>b.date.localeCompare(a.date));
+  const lastEntry = sorted[0] || null;
+  const isHardDay = !!lastEntry && (['AT','TR','TEST'].includes(lastEntry.type) || (typeof lastEntry.rpe==='number' && lastEntry.rpe>=8));
+  const consecutiveHard = countConsecutiveHard();
+  const tips = [];
+  if(isHardDay){
+    tips.push('Hydrate well over the next few hours — interval/threshold days cost more fluid than easy ones.');
+    tips.push('Get some protein in within a couple of hours to support recovery.');
+    tips.push('5-10 min of easy stretching tonight: hip flexors, hamstrings, lower back, lats.');
+  } else {
+    tips.push('Light stretching or a short walk helps circulation without adding fatigue.');
+  }
+  if(consecutiveHard>=2){
+    tips.push(`You've had ${consecutiveHard} hard sessions in a row — consider swapping your next one for an easy row or full rest if you're feeling it.`);
+  }
+  tips.push('Sleep is the biggest lever for recovery — aim for consistency over the next few nights.');
+  return { tips, isHardDay, consecutiveHard, lastEntry };
+}
+
+function getCrossTrainingTips(phase){
+  const base = [
+    { title:'Bodyweight strength (2x/week)', text:'Squats, glute bridges, push-ups, plank — builds the leg/core power that transfers directly to rowing, and adds calorie burn on non-rowing days.' },
+    { title:'Walking on rest days', text:'20-40 min brisk walk — low-fatigue extra calorie burn that supports a weight-loss goal without cutting into rowing recovery.' },
+    { title:'Mobility (10 min)', text:'Hip hinge drills, ankle dorsiflexion, thoracic rotation — most beginner rowing technique limits trace back to hip and ankle mobility.' },
+  ];
+  if(phase==='B' || phase==='C'){
+    base.push({ title:'Core anti-extension work', text:'Dead bugs, bird-dogs, side planks — protects your lower back as interval intensity increases.' });
+  }
+  if(phase==='C'){
+    base.push({ title:'Easy cross-training cardio', text:'An easy 20-30 min bike or swim on a non-rowing day adds aerobic volume without erg-specific fatigue.' });
+  }
+  return base;
+}
+
+function getWorkoutSuggestions(workout){
+  if(!workout || workout.type==='REST') return [];
+  const fatigue = getReadinessSignal();
+  const out = [];
+  if(workout.pm5 && workout.pm5.kind==='time'){
+    const min = Math.max(10, Math.round((workout.pm5.seconds/60)*0.65));
+    out.push({ icon:'⏱️', title:`Time-crunched: ${min} min`, reason:'Keeps the same training zone while cutting volume enough to fit a busy day.', workout:{...workout,title:`${min} min continuous`,detail:`Shortened version of today’s ${workout.type} session. Keep the same target pace.`,structure:`${min} minutes continuous`,estMinutes:min,estMeters:Math.round((min*60)/(workout.targetSplit||180)*500),pm5:{kind:'time',seconds:min*60}} });
+  } else if(workout.pm5 && workout.pm5.kind==='intervalTime'){
+    const reps = Math.max(2, workout.pm5.reps-1);
+    out.push({ icon:'⏱️', title:`Time-crunched: ${reps} reps`, reason:'Preserves the quality of the interval day but removes one rep.', workout:{...workout,title:`${reps} x ${Math.round(workout.pm5.workSeconds/60)} min @ ${workout.type}`,structure:`${reps} reps × ${Math.round(workout.pm5.workSeconds/60)} min work / ${Math.round(workout.pm5.restSeconds/60)} min rest`,pm5:{...workout.pm5,reps}} });
+  }
+  const recoveryMin = fatigue.factor < .94 ? 15 : 20;
+  out.push({ icon:'🛟', title:`Recovery option: ${recoveryMin} min technique`, reason: fatigue.factor < .94 ? 'Recent sessions suggest accumulated fatigue, so this is the safest productive fallback.' : 'Use this if sleep, soreness, or motivation is poor today; consistency beats forcing intensity.', workout:{type:'TECH',title:`${recoveryMin} min technique / recovery`,detail:'Very easy 18–20 spm. Smooth sequencing, relaxed grip, no pace chasing.',targetSplit:zoneTargetSplit('TECH',state.profile.est2kTime),structure:`${recoveryMin} minutes continuous`,estMinutes:recoveryMin,pm5:{kind:'time',seconds:recoveryMin*60}} });
+  if(['UT2','UT1','TECH'].includes(workout.type) && fatigue.factor>=1.02){
+    const plus = workout.pm5 && workout.pm5.kind==='time' ? Math.min(8, Math.max(3, Math.round(workout.pm5.seconds/600))) : 5;
+    const mins = workout.pm5 && workout.pm5.kind==='time' ? Math.round(workout.pm5.seconds/60)+plus : 25;
+    out.push({ icon:'🚀', title:`Feeling great: +${plus} min easy`, reason:'Your recent completion/RPE signal is positive. Add volume, not intensity, to progress with lower injury risk.', workout:{type:'UT2',title:`${mins} min continuous`,detail:'A small aerobic-volume progression. Keep this genuinely easy.',targetSplit:zoneTargetSplit('UT2',state.profile.est2kTime),structure:`${mins} minutes continuous`,estMinutes:mins,pm5:{kind:'time',seconds:mins*60}} });
+  }
+  return out.slice(0,3);
+}
+function renderSuggestionsCard(workout){
+  const suggestions = getWorkoutSuggestions(workout);
+  if(!suggestions.length) return '';
+  return `<div class="card"><h2>✨ Smart alternatives</h2><p class="muted">Same training goal, adjusted for the day you actually have.</p><div class="suggestion-grid">${suggestions.map((s,i)=>`<div class="suggestion"><div class="sg-top"><span class="sg-title">${s.icon} ${s.title}</span><span class="badge b-${s.workout.type}" style="font-size:9px;">${s.workout.type}</span></div><div class="sg-reason">${s.reason}</div><div class="sg-actions"><button class="btn secondary" data-sg-log="${i}">Use this</button><button class="btn secondary" data-sg-send="${i}">PM5</button></div></div>`).join('')}</div></div>`;
+}
+function workoutSetupText(workout){
+  const p = workout.pm5 || {};
+  const pace = workout.targetSplit ? `Target pace: ${fmtSplit(workout.targetSplit)}/500m (${Math.round(powerFromSplit(workout.targetSplit))} W)` : '';
+  let setup = workout.structure || workout.title;
+  if(p.kind==='time') setup = `Single Time: ${fmtTimeMMSS(p.seconds)}`;
+  else if(p.kind==='distance') setup = `Single Distance: ${p.meters} m`;
+  else if(p.kind==='intervalTime') setup = `Intervals · Time: ${p.reps} × ${fmtTimeMMSS(p.workSeconds)} work / ${fmtTimeMMSS(p.restSeconds)} rest`;
+  return `ErgCoach workout\n${workout.title}\n${setup}${pace?'\n'+pace:''}\n${workout.detail||''}`.trim();
+}
+function openSendToPM5Modal(workout){
+  const root = document.getElementById('modalRoot');
+  const text = workoutSetupText(workout);
+  root.innerHTML = `<div class="modal-bg"><div class="modal"><button class="close-x" id="closePM5">×</button><h2>📤 Send to PM5</h2><div class="note info"><b>${workout.title}</b><br>${(workout.structure||'').replace(/</g,'&lt;')} ${workout.targetSplit?`<br>Target: <b>${fmtSplit(workout.targetSplit)}/500m</b>`:''}</div><h3>Recommended: ErgData → PM5</h3><p class="muted">ErgData can program a connected PM5 over Bluetooth. Use the machine-ready prescription below, create it in ErgData, connect to the PM5, then tap Ready.</p><button class="btn" id="copyPM5">📋 Copy workout setup</button><button class="btn secondary" style="margin-top:8px;" id="sharePM5">↗ Share setup</button><button class="btn secondary" style="margin-top:8px;" id="openErgData">🚣 Open ErgData information</button><div id="pm5Msg"></div><p class="muted" style="margin-top:12px;">A web page cannot currently generate a new official ErgData shared-workout link through a documented public API. This handoff avoids creating a link that may not work.</p></div></div>`;
+  document.getElementById('closePM5').onclick=()=>root.innerHTML='';
+  document.getElementById('copyPM5').onclick=async()=>{ try{ await navigator.clipboard.writeText(text); document.getElementById('pm5Msg').innerHTML='<div class="note good" style="margin-top:10px;">Copied. Paste/use this while creating the workout in ErgData.</div>'; }catch(e){ document.getElementById('pm5Msg').innerHTML='<div class="note error" style="margin-top:10px;">Clipboard access was blocked. Select the setup text manually from this dialog.</div>'; } };
+  document.getElementById('sharePM5').onclick=async()=>{ if(navigator.share){ try{ await navigator.share({title:'ErgCoach workout',text}); }catch(e){} } else { try{ await navigator.clipboard.writeText(text); }catch(e){} alert('Workout setup copied to clipboard.'); } };
+  document.getElementById('openErgData').onclick=()=>window.open('https://www.concept2.com/ergdata','_blank','noopener');
+}
+
+/* ============================= UI RENDERING ============================= */
+function render(){
+  applyTheme();
+  document.querySelectorAll('.tabbar button').forEach(b=>{
+    b.classList.toggle('active', b.dataset.tab===state.currentTab);
+  });
+  document.getElementById('streakBadge').textContent = '🔥 '+computeStreak();
+  updateSyncIndicator();
+  const app = document.getElementById('app');
+  if(!state.profile){ app.innerHTML=''; app.appendChild(renderOnboarding()); return; }
+  app.innerHTML='';
+  if(state.currentTab==='today') app.appendChild(renderToday());
+  else if(state.currentTab==='week') app.appendChild(renderWeek());
+  else if(state.currentTab==='calendar') app.appendChild(renderCalendar());
+  else if(state.currentTab==='log') app.appendChild(renderLog());
+  else if(state.currentTab==='progress'){
+    try{ app.appendChild(renderProgress()); }
+    catch(err){
+      console.error('Stats render failed', err);
+      const card=document.createElement('div'); card.className='card';
+      card.innerHTML=`<h2>Stats</h2><div class="note error">A stats component could not be rendered. Your workout data is still intact. Reload the app; if this persists, export a backup from Setup before troubleshooting further.</div>`;
+      app.appendChild(card);
+    }
+  }
+  else if(state.currentTab==='settings') app.appendChild(renderSettings());
+}
+
+/* ---------- Onboarding ---------- */
+let onboardState = { step:1, hasTest:null, testTime:'', days:[2,4,6] };
+function renderOnboarding(){
+  const wrap = document.createElement('div');
+  const stepIdx = onboardState.step===1?0:onboardState.step===1.5?1:2;
+  const progress = document.createElement('div');
+  progress.className='onboard-progress';
+  progress.innerHTML = [0,1,2].map(i=>`<div class="${i<=stepIdx?'on':''}"></div>`).join('');
+  wrap.appendChild(progress);
+
+  const card = document.createElement('div');
+  card.className='card';
+  if(onboardState.step===1){
+    card.innerHTML = `
+      <h2>Welcome 👋 Let's set up your plan</h2>
+      <p class="muted">First — have you done a 2,000m time trial on the erg before?</p>
+      <button class="choice-btn" id="ob-yes">✅ Yes, I have a 2k time</button>
+      <button class="choice-btn" id="ob-no">🌱 No / I'm a complete beginner</button>
+    `;
+    wrap.appendChild(card);
+    setTimeout(()=>{
+      document.getElementById('ob-yes').onclick=()=>{ onboardState.hasTest=true; onboardState.step=1.5; render(); };
+      document.getElementById('ob-no').onclick=()=>{ onboardState.hasTest=false; onboardState.testTime='11:00'; onboardState.step=2; render(); };
+    });
+  } else if(onboardState.step===1.5){
+    card.innerHTML = `
+      <h2>Your 2k time</h2>
+      <label>2,000m time trial result (mm:ss)</label>
+      <input type="text" id="ob-time" placeholder="e.g. 9:15" value="${onboardState.testTime}">
+      <button class="btn" style="margin-top:16px;" id="ob-next">Continue</button>
+    `;
+    wrap.appendChild(card);
+    setTimeout(()=>{
+      document.getElementById('ob-next').onclick=()=>{
+        const v = parseMMSS(document.getElementById('ob-time').value);
+        if(!v){ alert('Enter a valid time like 9:15'); return; }
+        onboardState.testTime = document.getElementById('ob-time').value;
+        onboardState.testSeconds = v;
+        onboardState.step=2; render();
+      };
+    });
+  } else if(onboardState.step===2){
+    if(!onboardState.testSeconds) onboardState.testSeconds = 11*60;
+    card.innerHTML = `
+      <h2>How many days a week?</h2>
+      <p class="muted">Pick your training days. 3-4 is a great, sustainable start.</p>
+      <div class="day-check">
+        ${DOW.map((d,i)=>`<label><input type="checkbox" data-dow="${i}" ${onboardState.days.includes(i)?'checked':''}/>${d}</label>`).join('')}
+      </div>
+      <button class="btn" style="margin-top:18px;" id="ob-next2">Create my plan</button>
+    `;
+    wrap.appendChild(card);
+    setTimeout(()=>{
+      card.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+        cb.onchange=()=>{
+          const idx = parseInt(cb.dataset.dow);
+          if(cb.checked){ if(!onboardState.days.includes(idx)) onboardState.days.push(idx); }
+          else { onboardState.days = onboardState.days.filter(x=>x!==idx); }
+        };
+      });
+      document.getElementById('ob-next2').onclick=()=>{
+        if(onboardState.days.length<3){ alert('Pick at least 3 days for a consistent program.'); return; }
+        if(onboardState.days.length>=7 && !confirm("Rowing every single day with no rest day is a lot for a beginner and raises injury/burnout risk. Continue anyway?")){ return; }
+        finishOnboarding();
+      };
+    });
+  }
+  return wrap;
+}
+function finishOnboarding(){
+  state.profile = {
+    est2kTime: onboardState.testSeconds,
+    hasFormalTest: onboardState.hasTest,
+    days: onboardState.days.sort((a,b)=>a-b),
+    startDate: todayStr(),
+    c2Token: null,
+    c2LastSync: null,
+    c2AutoSync: true,
+    c2SyncMinutes: 15,
+    historyAdaptation: true,
+    historyLookbackDays: 56,
+    baseline2kTime: onboardState.testSeconds,
+    est2kHistory: [{ date: todayStr(), value: onboardState.testSeconds }],
+  };
+  state.currentTab='today';
+  saveState();
+  render();
+}
+
+/* ---------- Weekly goal rings (Apple Watch Activity-style) ---------- */
+function getWeeklyGoalRings(){
+  const wk = getProgramWeekNumber();
+  const { plan } = getWeekPlan(wk);
+  let plannedSessions=0, plannedMinutes=0, plannedMeters=0;
+  let actualSessions=0, actualMinutes=0, actualMeters=0;
+  for(let d=0; d<7; d++){
+    const w = plan[d];
+    if(w.type==='REST') continue;
+    plannedSessions++;
+    plannedMinutes += w.estMinutes||0;
+    plannedMeters += w.estMeters||0;
+    const dateStr = dateForDow(wk, d);
+    const logged = state.log.find(l=>l.date===dateStr);
+    if(logged){
+      actualSessions++;
+      actualMinutes += logged.actualSeconds/60;
+      actualMeters += logged.actualMeters;
+    }
+  }
+  return {
+    sessions: { actual:actualSessions, planned:plannedSessions },
+    minutes: { actual:Math.round(actualMinutes), planned:Math.round(plannedMinutes) },
+    meters: { actual:Math.round(actualMeters), planned:Math.round(plannedMeters) },
+  };
+}
+function renderGoalRingsCard(){
+  const g = getWeeklyGoalRings();
+  const ratio = (o)=> o.planned>0 ? o.actual/o.planned : (o.actual>0?1:0);
+  const rings = [
+    { label:'Sessions', color:'#fa4d56', r:74, ratio: ratio(g.sessions), actual:g.sessions.actual, planned:g.sessions.planned, unit:'' },
+    { label:'Minutes',  color:'#42be65', r:56, ratio: ratio(g.minutes),  actual:g.minutes.actual,  planned:g.minutes.planned,  unit:' min' },
+    { label:'Distance', color:'#33b1ff', r:38, ratio: ratio(g.meters),   actual:g.meters.actual,   planned:g.meters.planned,   unit:'m' },
+  ];
+  const size=170, cx=size/2, cy=size/2, strokeW=12;
+  const circles = rings.map(r=>{
+    const c = 2*Math.PI*r.r;
+    const clamped = Math.max(0, Math.min(1, r.ratio));
+    const offset = c*(1-clamped);
+    return `
+      <circle cx="${cx}" cy="${cy}" r="${r.r}" stroke="var(--border)" stroke-width="${strokeW}" fill="none"></circle>
+      <circle cx="${cx}" cy="${cy}" r="${r.r}" stroke="${r.color}" stroke-width="${strokeW}" fill="none" stroke-linecap="round"
+        stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"></circle>
+    `;
+  }).join('');
+  const legend = rings.map(r=>`
+    <div style="display:flex;align-items:center;gap:8px;margin-top:7px;">
+      <span style="width:10px;height:10px;border-radius:50%;background:${r.color};display:inline-block;flex-shrink:0;"></span>
+      <span class="rings-legend"><b>${r.label}</b>: ${r.actual}${r.unit} / ${r.planned}${r.unit} (${Math.round(Math.min(1,r.ratio)*100)}%)</span>
+    </div>
+  `).join('');
+  return `
+    <div class="card">
+      <h2>🎯 This Week's Goals</h2>
+      <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+        <svg width="150" height="150" viewBox="0 0 ${size} ${size}" style="flex-shrink:0;">
+          <g transform="rotate(-90 ${cx} ${cy})">${circles}</g>
+        </svg>
+        <div style="flex:1;min-width:140px;">${legend}</div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- Today ---------- */
+function renderToday(){
+  const wk = getProgramWeekNumber();
+  const { plan, phase, deload } = getWeekPlan(wk);
+  const dow = dowIndexToday();
+  const workout = plan[dow];
+  const dateKey = todayStr();
+  const alreadyLogged = state.log.find(l=>l.date===dateKey);
+
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    ${renderGoalRingsCard()}
+    <div class="card">
+      <h3>Week ${wk} · Phase ${phase}${deload?' · Deload/Retest':''}</h3>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span class="badge b-${workout.type}">${ZONES[workout.type]?ZONES[workout.type].label.split('·')[0].trim():workout.type}</span>
+        ${alreadyLogged?'<span style="color:var(--good);font-weight:800;font-size:13px;">✓ Logged</span>':''}
+      </div>
+      <h2 style="margin-top:12px;">${workout.title}</h2>
+      <p class="muted">${workout.detail}</p>
+      ${workout.targetSplit ? `
+      <div class="stat-row">
+        <div class="stat"><div class="val">${fmtSplit(workout.targetSplit)}</div><div class="lab">target /500m</div></div>
+        <div class="stat"><div class="val">${Math.round(powerFromSplit(workout.targetSplit))}w</div><div class="lab">target power</div></div>
+      </div>` : ''}
+      ${workout.type!=='REST' ? `<button class="btn" style="margin-top:16px;" id="logBtn">${alreadyLogged?'✏️ Edit log entry':'✓ Log this workout'}</button><button class="btn secondary" style="margin-top:8px;" id="sendPM5Btn">📤 Send to PM5 / ErgData</button>` : ''}
+    </div>
+    ${workout.type!=='REST' ? renderSuggestionsCard(workout) : ''}
+    ${deload && workout.type==='TEST' ? `<div class="note">📊 Retest week! This 2k result will automatically recalibrate every pace target in your program.</div>`:''}
+    ${workout.readinessReasons && workout.readinessReasons.length ? `<div class="note ${workout.readinessFactor>1?'good':''}">${workout.readinessFactor>1?'🚀':'🛟'} Today's volume was ${workout.readinessFactor>1?'pushed a bit further':'eased back a little'} because ${workout.readinessReasons.join('; and ')}.</div>` : ''}
+    ${workout.historyAdapted && workout.historyReasons && workout.historyReasons.length ? `<div class="note info">🧠 <b>Logbook-adapted:</b> ${workout.historyReasons.join(' · ')}. These sessions are being used to set today's volume/intensity, including workouts from before ErgCoach was installed.</div>` : ''}
+    ${(()=>{ const t = getTrendNote(workout.type); return t ? `<div class="note ${t.tone==='good'?'good':''}">${t.tone==='good'?'📈':'⚠️'} ${t.text}</div>` : ''; })()}
+    ${(()=>{ const f = getFatigueNote(); return f ? `<div class="note">😴 ${f}</div>` : ''; })()}
+  `;
+  setTimeout(()=>{
+    const btn = document.getElementById('logBtn');
+    if(btn) btn.onclick=()=>openLogModal(workout, dateKey, alreadyLogged);
+    const sendBtn = document.getElementById('sendPM5Btn');
+    if(sendBtn) sendBtn.onclick=()=>openSendToPM5Modal(workout);
+    const suggestions = getWorkoutSuggestions(workout);
+    wrap.querySelectorAll('[data-sg-log]').forEach(b=>b.onclick=()=>openLogModal(suggestions[Number(b.dataset.sgLog)].workout,dateKey,alreadyLogged));
+    wrap.querySelectorAll('[data-sg-send]').forEach(b=>b.onclick=()=>openSendToPM5Modal(suggestions[Number(b.dataset.sgSend)].workout));
+  });
+  return wrap;
+}
+
+/* ---------- Week ---------- */
+function renderWeek(){
+  const wk = getProgramWeekNumber();
+  const { plan, phase, deload } = getWeekPlan(wk);
+  const todayDow = dowIndexToday();
+  const wrap = document.createElement('div');
+  const card = document.createElement('div');
+  card.className='card';
+  let rows='';
+  for(let d=0; d<7; d++){
+    const w = plan[d];
+    const dateStr = dateForDow(wk, d);
+    const logged = state.log.find(l=>l.date===dateStr);
+    const isPast = dayOrdinal(dateStr) < dayOrdinal(todayStr());
+    let status = '⏳';
+    if(w.type==='REST') status='😴';
+    else if(logged) status='✅';
+    else if(isPast) status='❌';
+    else if(d===todayDow) status='👉';
+    rows += `<div class="weekday ${d===todayDow?'is-today':''}">
+      <div class="name">${DOW[d]}</div>
+      <div class="desc"><span class="badge b-${w.type}" style="font-size:10px;">${w.type}</span> ${w.title}</div>
+      <div class="status">${status}</div>
+    </div>`;
+  }
+  card.innerHTML = `<h2>Week ${wk} · Phase ${phase}${deload?' (deload)':''}</h2>${rows}`;
+  wrap.appendChild(card);
+  return wrap;
+}
+
+/* ---------- Calendar ---------- */
+let calState = { year: new Date().getFullYear(), month: new Date().getMonth() };
+function getWeekNumberForDate(dateObj){
+  const start = localDateFromKey(state.profile.startDate);
+  const diffDays = dayOrdinal(dateObj)-dayOrdinal(start);
+  return Math.max(1, Math.floor(diffDays/7)+1);
+}
+function getPlanForDate(dateObj, dateStr){
+  const start = localDateFromKey(state.profile.startDate);
+  if(dayOrdinal(dateObj) < dayOrdinal(start)) return null;
+  const wk = getWeekNumberForDate(dateObj);
+  const dow = (dateObj.getDay()+6)%7;
+  const { plan } = getWeekPlan(wk);
+  return plan[dow];
+}
+function buildMonthGrid(year, month){
+  const firstOfMonth = new Date(year, month, 1);
+  const startDow = (firstOfMonth.getDay()+6)%7;
+  const daysInMonth = new Date(year, month+1, 0).getDate();
+  const cells = [];
+  for(let i=0;i<startDow;i++) cells.push(null);
+  for(let d=1; d<=daysInMonth; d++) cells.push(new Date(year,month,d,12));
+  while(cells.length<42) cells.push(null);
+  return cells;
+}
+function renderCalendar(){
+  const wrap = document.createElement('div');
+  const card = document.createElement('div');
+  card.className='card';
+  const monthLabel = new Date(calState.year, calState.month, 1).toLocaleString('default',{month:'long', year:'numeric'});
+  const cells = buildMonthGrid(calState.year, calState.month);
+  const todayKey = todayStr();
+  const todayDateObj = localDateFromKey(todayKey);
+  let gridHtml = `<div class="cal-dow-row">${DOW.map(d=>`<div class="cal-dow">${d}</div>`).join('')}</div><div class="cal-grid">`;
+  cells.forEach(dateObj=>{
+    if(!dateObj){ gridHtml += `<div class="cal-cell empty"></div>`; return; }
+    const dateStr = dateObj.getFullYear()+'-'+String(dateObj.getMonth()+1).padStart(2,'0')+'-'+String(dateObj.getDate()).padStart(2,'0');
+    const plan = getPlanForDate(dateObj, dateStr);
+    const logged = state.log.find(l=>l.date===dateStr);
+    const isToday = dateStr===todayKey;
+    const isPast = dateObj < todayDateObj;
+    let cellClasses = 'cal-cell';
+    let inner = `<div class="cal-daynum">${dateObj.getDate()}</div>`;
+    if(isToday) cellClasses += ' cal-today';
+    if(!plan && !logged){ cellClasses += ' cal-out'; }
+    else if(!plan && logged){
+      // e.g. a Concept2-synced session from before this program started
+      inner += `<span class="cal-dot b-${logged.type}"></span>`;
+      cellClasses += ' cal-done';
+    }
+    else if(plan.type==='REST'){ inner += `<span class="cal-dot cal-dot-rest"></span>`; }
+    else {
+      inner += `<span class="cal-dot b-${plan.type}"></span>`;
+      if(logged) cellClasses += ' cal-done';
+      else if(isPast) cellClasses += ' cal-missed';
+    }
+    if(logged) inner += `<span class="cal-check">✓</span>`;
+    gridHtml += `<div class="${cellClasses}" data-date="${dateStr}">${inner}</div>`;
+  });
+  gridHtml += `</div>`;
+  card.innerHTML = `
+    <div class="cal-header">
+      <button class="cal-nav" id="calPrev">‹</button>
+      <h2>${monthLabel}</h2>
+      <button class="cal-nav" id="calNext">›</button>
+    </div>
+    ${gridHtml}
+    <div class="cal-legend">
+      ${['UT2','UT1','AT','TR','TECH','TEST'].map(z=>`<span class="cal-legend-item"><span class="cal-dot b-${z}" style="display:inline-block;"></span>${z}</span>`).join('')}
+      <span class="cal-legend-item"><span class="cal-dot cal-dot-rest" style="display:inline-block;"></span>Rest</span>
+    </div>
+    <p class="muted" style="margin-top:12px;">Tap a completed day for full workout analytics, charts and coach feedback; tap an unlogged training day to add it.</p>
+  `;
+  wrap.appendChild(card);
+  setTimeout(()=>{
+    document.getElementById('calPrev').onclick=()=>{ calState.month--; if(calState.month<0){calState.month=11;calState.year--;} render(); };
+    document.getElementById('calNext').onclick=()=>{ calState.month++; if(calState.month>11){calState.month=0;calState.year++;} render(); };
+    wrap.querySelectorAll('.cal-cell[data-date]').forEach(cell=>{
+      cell.onclick=()=>{
+        const dateStr = cell.dataset.date;
+        const dateObj = localDateFromKey(dateStr);
+        const plan = getPlanForDate(dateObj, dateStr);
+        const existing = state.log.find(l=>l.date===dateStr);
+        const workoutForEdit = (plan && plan.type!=='REST') ? plan
+          : (existing ? { type: existing.type, title: ZONES[existing.type]?ZONES[existing.type].label:existing.type, targetSplit: existing.targetSplit||null, structure:'' } : null);
+        if(existing){
+          // Any logged session (not just Concept2-synced ones) gets the full
+          // detail view — it always includes Coach's Notes feedback, and the
+          // HR/splits table shows too when that data happens to be present.
+          openSessionDetail(existing, workoutForEdit);
+        } else if(workoutForEdit){
+          openLogModal(workoutForEdit, dateStr, existing||null);
+        }
+      };
+    });
+  });
+  return wrap;
+}
+
+/* ---------- Log ---------- */
+function renderLog(){
+  const wrap = document.createElement('div');
+  const card = document.createElement('div');
+  card.className='card';
+  if(state.log.length===0){
+    card.innerHTML = `<h2>Session Log</h2><div class="empty"><div class="emoji">🗒️</div>No sessions logged yet.<br>Complete today's workout to get started.</div>`;
+  } else {
+    const rows = [...state.log].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>{
+      const actualSplit = l.actualSeconds/(l.actualMeters/500);
+      const target = l.targetSplit ? fmtSplit(l.targetSplit) : '—';
+      const delta = l.targetSplit ? (actualSplit-l.targetSplit) : null;
+      const deltaStr = delta!==null ? (delta<=0?`${Math.abs(delta).toFixed(1)}s faster`:`${delta.toFixed(1)}s slower`) : '';
+      const extraBits = [];
+      const hrStr = fmtHeartRate(l.heartRate);
+      if(hrStr) extraBits.push('❤️ '+hrStr);
+      if(typeof l.strokeRate==='number') extraBits.push('🌀 '+l.strokeRate+' spm');
+      if(l.workoutDetail && (l.workoutDetail.intervals||l.workoutDetail.splits)) extraBits.push('📊 '+(l.workoutDetail.intervals||l.workoutDetail.splits).length+' splits');
+      const clickable = true; // every session opens Coach's Notes; HR/splits table shows too when present
+      return `<div class="logrow ${clickable?'logrow-clickable':''}" data-open-id="${l.id}">
+        <div class="top"><span>${l.date} · <span class="badge b-${l.type}" style="font-size:10px;">${l.type}</span>${l.source==='concept2'?'<span class=\"source-tag\">C2 sync</span>':''}</span><span>${fmtSplit(actualSplit)}/500m${clickable?'<span class=\"chevron\">›</span>':''}</span></div>
+        <div class="sub">${l.actualMeters}m in ${fmtTimeMMSS(l.actualSeconds)}${target!=='—'?` · target ${target} (${deltaStr})`:''}${typeof l.rpe==='number'?` · RPE ${l.rpe}/10`:''}</div>
+        ${extraBits.length?`<div class="sub logrow-extra">${extraBits.join(' · ')}</div>`:''}
+        ${l.notes?`<div class="sub">"${l.notes}"</div>`:''}
+        <button class="btn danger small" style="margin-top:8px;" data-id="${l.id}">Delete</button>
+      </div>`;
+    }).join('');
+    card.innerHTML = `<h2>Session Log</h2><p class="muted" style="margin-top:-4px;margin-bottom:8px;">Tap any workout to open its detailed figures and charts.</p>${rows}`;
+  }
+  wrap.appendChild(card);
+  setTimeout(()=>{
+    wrap.querySelectorAll('.logrow[data-open-id]').forEach(row=>{
+      row.onclick=(e)=>{
+        if(e.target.closest('button[data-id]')) return;
+        const entry = state.log.find(l=>l.id===row.dataset.openId);
+        if(entry){
+          const workoutForEdit = { type: entry.type, title: ZONES[entry.type]?ZONES[entry.type].label:entry.type, targetSplit: entry.targetSplit||null, structure:'' };
+          openSessionDetail(entry, workoutForEdit);
+        }
+      };
+    });
+    wrap.querySelectorAll('button[data-id]').forEach(b=>{
+      b.onclick=(e)=>{
+        e.stopPropagation();
+        if(confirm('Delete this log entry?')){
+          state.log = state.log.filter(l=>l.id!==b.dataset.id);
+          rebuildCalibrationFromLog();
+          saveState(); render();
+        }
+      };
+    });
+  });
+  return wrap;
+}
+
+function fitnessProgressMetrics(){
+  const hist=(state.profile.est2kHistory||[]).filter(h=>Number.isFinite(Number(h.value))).sort((a,b)=>a.date.localeCompare(b.date));
+  const baseline=Number(state.profile.baseline2kTime || (hist[0]&&hist[0].value) || state.profile.est2kTime);
+  const current=Number(state.profile.est2kTime || baseline);
+  const basePower=powerFromSplit(baseline/4);
+  const currentPower=powerFromSplit(current/4);
+  const ratio=(basePower>0 && currentPower>0)?currentPower/basePower:1;
+  const index=ratio*100;
+  const powerGain=(ratio-1)*100;
+  const timeGain=baseline-current;
+  const firstDate=(hist[0]&&hist[0].date)||state.profile.startDate||todayStr();
+  const recentCal=state.log.filter(l=>{
+    const d=ageDays(l.date);
+    return d>=0 && d<=42 && l.actualMeters && l.actualSeconds && inferSessionZone(l,state.profile.est2kTime)!=='TECH';
+  }).length;
+  const evidence=recentCal>=8?'strong':recentCal>=4?'growing':'early';
+  return {baseline,current,basePower,currentPower,index,powerGain,timeGain,firstDate,evidence,hist};
+}
+function signedPct(v){ return `${v>=0?'+':''}${v.toFixed(1)}%`; }
+function signedSeconds(v){
+  const sign=v>0?'-':v<0?'+':''; // positive timeGain means current 2k is faster, so display seconds removed
+  return `${sign}${Math.abs(Math.round(v))}s`;
+}
+
+/* ---------- Progress ---------- */
+let chartInstances = [];
+let detailChartInstances = [];
+function renderProgress(){
+  chartInstances.forEach(c=>c.destroy());
+  chartInstances=[];
+  const wrap = document.createElement('div');
+
+  const fp=fitnessProgressMetrics();
+  const progressCard=document.createElement('div');
+  progressCard.className='card';
+  const direction=fp.powerGain>0.15?'↑ improving':fp.powerGain<-0.15?'↓ below baseline':'→ near baseline';
+  const timeText=fp.timeGain>0?`${Math.round(fp.timeGain)}s faster`:fp.timeGain<0?`${Math.abs(Math.round(fp.timeGain))}s slower`:'unchanged';
+  progressCard.innerHTML=`
+    <h2>🏁 Fitness Index</h2>
+    <p class="muted" style="margin-bottom:8px;">A normalized measure of your estimated 2k fitness. Your baseline is 100; higher means more estimated 2k power.</p>
+    <div class="fitness-index">
+      <div class="fitness-index-main">
+        <div class="fitness-index-value">${fp.index.toFixed(1)}</div>
+        <div class="fitness-index-label">Fitness index · baseline 100</div>
+        <div class="trend-pill">${direction} · ${signedPct(fp.powerGain)} power</div>
+      </div>
+      <div class="fitness-index-side">
+        <div class="fitness-mini"><div class="n">${timeText}</div><div class="l">estimated 2k vs baseline</div></div>
+        <div class="fitness-mini"><div class="n">${Math.round(fp.currentPower)} W</div><div class="l">current estimated 2k power</div></div>
+      </div>
+    </div>
+    <p class="muted" style="margin-top:9px;">Evidence: <b>${fp.evidence}</b>. This index is a coaching estimate from your Logbook and recalibration history, not a substitute for a measured 2k test.</p>`;
+  wrap.appendChild(progressCard);
+
+  if(fp.hist.length>=2){
+    const fiTrend=document.createElement('div');
+    fiTrend.className='card';
+    fiTrend.innerHTML=`<h2>Fitness Index Over Time</h2><p class="muted" style="margin-bottom:8px;">100 is your starting point. This uses estimated 2k power, so upward movement means improved performance capacity.</p><div class="chart-wrap"><canvas id="fitnessIndexChart"></canvas></div>`;
+    wrap.appendChild(fiTrend);
+    setTimeout(()=>{
+      const baseP=fp.basePower;
+      const labels=fp.hist.map(h=>h.date.slice(5));
+      const data=fp.hist.map(h=>+(100*powerFromSplit(Number(h.value)/4)/baseP).toFixed(1));
+      const ctx=document.getElementById('fitnessIndexChart');
+      if(!ctx) return;
+      const cssVar=(name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const chart=new Chart(ctx,{
+        type:'line',
+        data:{labels,datasets:[{label:'Fitness Index',data,borderColor:cssVar('--teal'),backgroundColor:colorWithAlpha(cssVar('--teal'),.13),tension:.3,pointRadius:3,pointBackgroundColor:cssVar('--teal'),fill:true,borderWidth:2.5}]},
+        options:{responsive:true,maintainAspectRatio:false,scales:{y:{grid:{color:cssVar('--chart-grid')},ticks:{color:cssVar('--muted')},title:{display:true,text:'Fitness Index (baseline = 100)',color:cssVar('--muted')}},x:{grid:{display:false},ticks:{color:cssVar('--muted')}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>` ${c.parsed.y.toFixed(1)} (${signedPct(c.parsed.y-100)} vs baseline index)`}}}}
+      });
+      chartInstances.push(chart);
+    });
+  }
+
+  const zoneCard = document.createElement('div');
+  zoneCard.className='card';
+  const est = state.profile.est2kTime;
+  zoneCard.innerHTML = `
+    <h2>Current Fitness Estimate</h2>
+    <div class="stat-row">
+      <div class="stat"><div class="val">${fmtTimeMMSS(est)}</div><div class="lab">estimated 2k time</div></div>
+      <div class="stat"><div class="val">${Math.round(powerFromSplit(est/4))}w</div><div class="lab">est. 2k power</div></div>
+    </div>
+    <h3 style="margin-top:16px;">Current Target Zones</h3>
+    <div class="zonegrid">
+      ${['UT2','UT1','AT','TR'].map(z=>`<div class="zonecell"><div class="zn">${z}</div><div class="zp">${fmtSplit(zoneTargetSplit(z,est))}/500m</div></div>`).join('')}
+    </div>
+    <p class="muted" style="margin-top:12px;">These update automatically as you log workouts and retest — no need to edit manually.</p>
+  `;
+  wrap.appendChild(zoneCard);
+
+  if(state.log.length>=2){
+    const chartCard = document.createElement('div');
+    chartCard.className='card';
+    chartCard.innerHTML = `<h2>Split Trend</h2><div class="chart-wrap"><canvas id="splitChart"></canvas></div>`;
+    wrap.appendChild(chartCard);
+    setTimeout(()=>{
+      const sorted = [...state.log].sort((a,b)=>a.date.localeCompare(b.date));
+      const labels = sorted.map(l=>l.date.slice(5));
+      const data = sorted.map(l=>+(l.actualSeconds/(l.actualMeters/500)).toFixed(1));
+      const ctx = document.getElementById('splitChart');
+      const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const chart = new Chart(ctx, {
+        type:'line',
+        data:{ labels, datasets:[{ label:'Avg split (sec/500m)', data, borderColor:cssVar('--teal'), backgroundColor:colorWithAlpha(cssVar('--teal'),.15), tension:.3, pointRadius:3, pointBackgroundColor:cssVar('--teal'), fill:true, borderWidth:2.5 }] },
+        options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ reverse:true, grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'sec/500m (lower = faster)', color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+      });
+      chartInstances.push(chart);
+    });
+  } else {
+    const emptyCard = document.createElement('div');
+    emptyCard.className='card';
+    emptyCard.innerHTML = `<div class="empty"><div class="emoji">📈</div>Log a couple of sessions to see your split trend here.</div>`;
+    wrap.appendChild(emptyCard);
+  }
+
+  // Overall fitness growth — plots every recalibration of est. 2k time, so it's
+  // easy to see whether the underlying adaptive fitness estimate is improving,
+  // independent of any single session's split.
+  const history = (state.profile.est2kHistory||[]);
+  if(history.length>=2){
+    const fitnessCard = document.createElement('div');
+    fitnessCard.className='card';
+    fitnessCard.innerHTML = `<h2>📈 Overall Fitness Growth</h2><p class="muted" style="margin-bottom:8px;">Your adaptive 2k-time estimate over the life of the program — trending down means you're getting faster.</p><div class="chart-wrap"><canvas id="fitnessChart"></canvas></div>`;
+    wrap.appendChild(fitnessCard);
+    setTimeout(()=>{
+      const labels = history.map(h=>h.date.slice(5));
+      const data = history.map(h=>+h.value.toFixed(0));
+      const ctx = document.getElementById('fitnessChart');
+      const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const chart = new Chart(ctx, {
+        type:'line',
+        data:{ labels, datasets:[{ label:'Est. 2k time (sec)', data, borderColor:'#33b1ff', backgroundColor:'rgba(51,177,255,.12)', tension:.3, pointRadius:3, pointBackgroundColor:'#33b1ff', fill:true, borderWidth:2.5 }] },
+        options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ reverse:true, grid:{color:cssVar('--chart-grid')}, ticks:{ color:cssVar('--muted'), callback:(v)=>fmtTimeMMSS(v) }, title:{display:true,text:'2k estimate (lower = faster)', color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+      });
+      chartInstances.push(chart);
+    });
+  }
+
+  // Weekly training volume — total meters rowed per calendar week (Mon-Sun),
+  // last 8 weeks, so it's easy to see whether overall workload is trending up.
+  {
+    const mondayOfWeekFn = (dateStr)=>{
+      const d = new Date(dateStr+'T00:00:00');
+      const dow = (d.getDay()+6)%7;
+      d.setDate(d.getDate()-dow);
+      return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    };
+    const todayMonday = mondayOfWeekFn(todayStr());
+    const weekKeys = [];
+    for(let i=7;i>=0;i--){
+      const d = new Date(todayMonday+'T00:00:00');
+      d.setDate(d.getDate()-7*i);
+      weekKeys.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));
+    }
+    const volByWeek = {};
+    state.log.forEach(l=>{ const k=mondayOfWeekFn(l.date); volByWeek[k]=(volByWeek[k]||0)+l.actualMeters; });
+    const anyVolume = weekKeys.some(k=>volByWeek[k]);
+    if(anyVolume){
+      const volCard = document.createElement('div');
+      volCard.className='card';
+      volCard.innerHTML = `<h2>🗓️ Weekly Training Volume</h2><p class="muted" style="margin-bottom:8px;">Total meters rowed per week, last 8 weeks.</p><div class="chart-wrap"><canvas id="volumeChart"></canvas></div>`;
+      wrap.appendChild(volCard);
+      setTimeout(()=>{
+        const labels = weekKeys.map(k=>{ const d=new Date(k+'T00:00:00'); return d.toLocaleDateString('default',{month:'short',day:'numeric'}); });
+        const data = weekKeys.map(k=>Math.round(volByWeek[k]||0));
+        const ctx = document.getElementById('volumeChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'bar',
+          data:{ labels, datasets:[{ label:'Meters/week', data, backgroundColor:'rgba(66,190,101,.55)', borderColor:'#42be65', borderWidth:1.5, borderRadius:5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ beginAtZero:true, grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'meters',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Shared Monday-of-week bucketing for the weekly charts below (last 8 weeks).
+  const mondayOfWeekFn2 = (dateStr)=>{
+    const d = new Date(dateStr+'T00:00:00');
+    const dow = (d.getDay()+6)%7;
+    d.setDate(d.getDate()-dow);
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  };
+  const todayMonday2 = mondayOfWeekFn2(todayStr());
+  const weekKeys2 = [];
+  for(let i=7;i>=0;i--){
+    const d = new Date(todayMonday2+'T00:00:00');
+    d.setDate(d.getDate()-7*i);
+    weekKeys2.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));
+  }
+  const weekLabels2 = weekKeys2.map(k=>{ const d=new Date(k+'T00:00:00'); return d.toLocaleDateString('default',{month:'short',day:'numeric'}); });
+
+  // Weekly adherence — planned vs completed training days per week. Directly
+  // tracks the "consistency" goal the program is built around, week over week.
+  if(state.profile.days && state.profile.days.length){
+    const adherence = weekKeys2.map(monday=>{
+      let planned=0, completed=0;
+      for(let i=0;i<7;i++){
+        const d = new Date(monday+'T00:00:00'); d.setDate(d.getDate()+i);
+        const dateStr = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+        if(dateStr < state.profile.startDate || dateStr > todayStr()) continue;
+        const dow = (d.getDay()+6)%7;
+        if(state.profile.days.includes(dow)){
+          planned++;
+          if(state.log.some(l=>l.date===dateStr)) completed++;
+        }
+      }
+      return { planned, completed };
+    });
+    if(adherence.some(a=>a.planned>0)){
+      const adhCard = document.createElement('div');
+      adhCard.className='card';
+      adhCard.innerHTML = `<h2>✅ Weekly Adherence</h2><p class="muted" style="margin-bottom:8px;">Scheduled vs. completed training days, last 8 weeks — the clearest long-term signal for consistency.</p><div class="chart-wrap"><canvas id="adherenceChart"></canvas></div>`;
+      wrap.appendChild(adhCard);
+      setTimeout(()=>{
+        const ctx = document.getElementById('adherenceChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'bar',
+          data:{ labels:weekLabels2, datasets:[
+            { label:'Planned', data:adherence.map(a=>a.planned), backgroundColor:'rgba(148,163,184,.35)', borderColor:'#94a3b8', borderWidth:1.5, borderRadius:5 },
+            { label:'Completed', data:adherence.map(a=>a.completed), backgroundColor:colorWithAlpha(cssVar('--teal'),.55), borderColor:cssVar('--teal'), borderWidth:1.5, borderRadius:5 },
+          ]},
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ beginAtZero:true, ticks:{stepSize:1, color:cssVar('--muted')}, grid:{color:cssVar('--chart-grid')}, title:{display:true,text:'training days',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{labels:{color:cssVar('--muted')}}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Weekly effort trend — average RPE per week. Rising RPE at stable pace over
+  // many weeks is an early warning of accumulating fatigue; falling RPE at
+  // stable pace is a sign of improving fitness.
+  {
+    const effortByWeek = weekKeys2.map(monday=>{
+      const weekEnd = new Date(monday+'T00:00:00'); weekEnd.setDate(weekEnd.getDate()+7);
+      const inWeek = state.log.filter(l=>{
+        const d = new Date(l.date+'T00:00:00');
+        return d>=new Date(monday+'T00:00:00') && d<weekEnd && typeof l.rpe==='number';
+      });
+      if(!inWeek.length) return null;
+      return +(inWeek.reduce((a,b)=>a+b.rpe,0)/inWeek.length).toFixed(1);
+    });
+    const weeksWithData = effortByWeek.filter(v=>v!==null).length;
+    if(weeksWithData>=2){
+      const effortCard = document.createElement('div');
+      effortCard.className='card';
+      effortCard.innerHTML = `<h2>😤 Weekly Effort Trend</h2><p class="muted" style="margin-bottom:8px;">Average logged RPE per week — watch for a sustained upward drift, a sign of accumulating fatigue.</p><div class="chart-wrap"><canvas id="effortChart"></canvas></div>`;
+      wrap.appendChild(effortCard);
+      setTimeout(()=>{
+        const ctx = document.getElementById('effortChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'line',
+          data:{ labels:weekLabels2, datasets:[{ label:'Avg RPE', data:effortByWeek, borderColor:'#f59e0b', backgroundColor:'rgba(245,158,11,.12)', tension:.3, pointRadius:3, spanGaps:true, fill:true, borderWidth:2.5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ min:0, max:10, grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'RPE (1-10)',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Training zone distribution — total meters logged in each zone across the
+  // whole program. Shows whether training is appropriately "polarized" (mostly
+  // easy volume with focused hard work), which is what drives long-term aerobic
+  // development rather than constant moderate-hard grinding.
+  if(state.log.length>=3){
+    const zoneColors = { UT2:'#22c55e', TECH:'#94a3b8', UT1:'#06b6d4', AT:'#f59e0b', TR:'#ef4444', TEST:'#a855f7' };
+    const zoneOrder = ['UT2','TECH','UT1','AT','TR','TEST'];
+    const metersByZone = {};
+    state.log.forEach(l=>{ metersByZone[l.type] = (metersByZone[l.type]||0) + (l.actualMeters||0); });
+    const presentZones = zoneOrder.filter(z=>metersByZone[z]);
+    if(presentZones.length){
+      const zoneCard2 = document.createElement('div');
+      zoneCard2.className='card';
+      zoneCard2.innerHTML = `<h2>⚖️ Training Zone Distribution</h2><p class="muted" style="margin-bottom:8px;">Total meters by zone, whole program to date — most volume should sit in easy zones (UT2/UT1) with focused harder work on top.</p><div class="chart-wrap"><canvas id="zoneDistChart"></canvas></div>`;
+      wrap.appendChild(zoneCard2);
+      setTimeout(()=>{
+        const ctx = document.getElementById('zoneDistChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'bar',
+          data:{ labels:presentZones, datasets:[{ label:'Meters', data:presentZones.map(z=>Math.round(metersByZone[z])), backgroundColor:presentZones.map(z=>zoneColors[z]), borderRadius:5 }] },
+          options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, scales:{ x:{ beginAtZero:true, grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'meters',color:cssVar('--muted')} }, y:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Aerobic efficiency — watts per heartbeat on easy-zone (UT2/UT1) sessions
+  // with heart rate data. A rising trend over time means you're producing more
+  // speed for the same cardiovascular cost — one of the clearest long-term
+  // markers that aerobic fitness is actually improving, independent of pace.
+  {
+    const efSessions = [...state.log]
+      .filter(l=>['UT2','UT1'].includes(l.type) && l.actualMeters && l.actualSeconds)
+      .map(l=>{ const hr = shortHeartRate(l.heartRate); return hr ? { date:l.date, hr, split: l.actualSeconds/(l.actualMeters/500) } : null; })
+      .filter(x=>x!==null)
+      .sort((a,b)=>a.date.localeCompare(b.date));
+    if(efSessions.length>=3){
+      const efCard = document.createElement('div');
+      efCard.className='card';
+      efCard.innerHTML = `<h2>❤️ Aerobic Efficiency</h2><p class="muted" style="margin-bottom:8px;">Watts per heartbeat on easy-zone sessions — trending up means your heart is doing less work for the same speed.</p><div class="chart-wrap"><canvas id="efficiencyChart"></canvas></div>`;
+      wrap.appendChild(efCard);
+      setTimeout(()=>{
+        const labels = efSessions.map(s=>s.date.slice(5));
+        const data = efSessions.map(s=>+(powerFromSplit(s.split)/s.hr).toFixed(3));
+        const ctx = document.getElementById('efficiencyChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'line',
+          data:{ labels, datasets:[{ label:'Watts/bpm', data, borderColor:'#ef4444', backgroundColor:'rgba(239,68,68,.12)', tension:.3, pointRadius:3, fill:true, borderWidth:2.5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'watts per heartbeat (higher = more efficient)',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Power/strength trend — average watts per session, all zones, over time. On
+  // an erg this is the closest direct proxy to "getting stronger": more watts
+  // for the same stroke means more force per stroke, independent of pacing strategy.
+  if(state.log.length>=2){
+    const sortedPow = [...state.log].sort((a,b)=>a.date.localeCompare(b.date));
+    const powerCard = document.createElement('div');
+    powerCard.className='card';
+    powerCard.innerHTML = `<h2>💪 Power / Strength Trend</h2><p class="muted" style="margin-bottom:8px;">Average watts per session — the most direct sign of getting stronger on the erg, independent of pacing strategy.</p><div class="chart-wrap"><canvas id="powerChart"></canvas></div>`;
+    wrap.appendChild(powerCard);
+    setTimeout(()=>{
+      const labels = sortedPow.map(l=>l.date.slice(5));
+      const data = sortedPow.map(l=>Math.round(powerFromSplit(l.actualSeconds/(l.actualMeters/500))));
+      const ctx = document.getElementById('powerChart');
+      const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const chart = new Chart(ctx, {
+        type:'line',
+        data:{ labels, datasets:[{ label:'Avg power (W)', data, borderColor:'#a855f7', backgroundColor:'rgba(168,85,247,.12)', tension:.3, pointRadius:3, fill:true, borderWidth:2.5 }] },
+        options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ beginAtZero:false, grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'watts (higher = stronger)',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+      });
+      chartInstances.push(chart);
+    });
+  }
+
+  // Hard-effort heart rate trend — average HR during AT/TR/TEST sessions (the
+  // sessions meant to hurt) over time. A falling HR at a similar hard effort is
+  // a strong long-term marker of cardiovascular and strength-endurance gains.
+  {
+    const hardHrSessions = [...state.log]
+      .filter(l=>['AT','TR','TEST'].includes(l.type))
+      .map(l=>{ const hr = shortHeartRate(l.heartRate); return hr ? { date:l.date, hr } : null; })
+      .filter(x=>x!==null)
+      .sort((a,b)=>a.date.localeCompare(b.date));
+    if(hardHrSessions.length>=3){
+      const hardHrCard = document.createElement('div');
+      hardHrCard.className='card';
+      hardHrCard.innerHTML = `<h2>🔥 Hard-Effort Heart Rate Trend</h2><p class="muted" style="margin-bottom:8px;">Average heart rate during your AT/TR/TEST sessions — trending down at a similar effort means your heart and muscles are handling hard work more efficiently.</p><div class="chart-wrap"><canvas id="hardHrChart"></canvas></div>`;
+      wrap.appendChild(hardHrCard);
+      setTimeout(()=>{
+        const labels = hardHrSessions.map(s=>s.date.slice(5));
+        const data = hardHrSessions.map(s=>s.hr);
+        const ctx = document.getElementById('hardHrChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'line',
+          data:{ labels, datasets:[{ label:'Avg HR (bpm)', data, borderColor:'#ef4444', backgroundColor:'rgba(239,68,68,.1)', tension:.3, pointRadius:3, fill:true, borderWidth:2.5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'bpm (lower at same effort = fitter)',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Stroke rate trend — average strokes/min per session over time. A steady or
+  // falling stroke rate at a stable (or improving) split is a technique signal:
+  // you're generating more distance per stroke rather than just rowing faster/harder.
+  {
+    const srSessions = [...state.log].filter(l=>typeof l.strokeRate==='number').sort((a,b)=>a.date.localeCompare(b.date));
+    if(srSessions.length>=2){
+      const srCard = document.createElement('div');
+      srCard.className='card';
+      srCard.innerHTML = `<h2>🌀 Stroke Rate Trend</h2><p class="muted" style="margin-bottom:8px;">Average strokes/min per session — holding pace at a lower stroke rate over time means better power per stroke (technique improving, not just effort).</p><div class="chart-wrap"><canvas id="srChart"></canvas></div>`;
+      wrap.appendChild(srCard);
+      setTimeout(()=>{
+        const labels = srSessions.map(s=>s.date.slice(5));
+        const data = srSessions.map(s=>s.strokeRate);
+        const ctx = document.getElementById('srChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'line',
+          data:{ labels, datasets:[{ label:'Stroke rate (spm)', data, borderColor:'#06b6d4', backgroundColor:'rgba(6,182,212,.12)', tension:.3, pointRadius:3, fill:true, borderWidth:2.5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'strokes/min',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Weekly aggregates — average power and average heart rate per week, so
+  // trends show up as "how this week's workouts went overall" rather than only
+  // session-by-session noise. Reuses the same 8-week buckets as adherence/effort.
+  {
+    const weeklyPower = weekKeys2.map(monday=>{
+      const weekEnd = new Date(monday+'T00:00:00'); weekEnd.setDate(weekEnd.getDate()+7);
+      const inWeek = state.log.filter(l=>{
+        const d = new Date(l.date+'T00:00:00');
+        return d>=new Date(monday+'T00:00:00') && d<weekEnd;
+      });
+      if(!inWeek.length) return null;
+      const powers = inWeek.map(l=>powerFromSplit(l.actualSeconds/(l.actualMeters/500)));
+      return Math.round(powers.reduce((a,b)=>a+b,0)/powers.length);
+    });
+    const weeklyHr = weekKeys2.map(monday=>{
+      const weekEnd = new Date(monday+'T00:00:00'); weekEnd.setDate(weekEnd.getDate()+7);
+      const inWeek = state.log.filter(l=>{
+        const d = new Date(l.date+'T00:00:00');
+        return d>=new Date(monday+'T00:00:00') && d<weekEnd;
+      }).map(l=>shortHeartRate(l.heartRate)).filter(h=>h!==null);
+      if(!inWeek.length) return null;
+      return Math.round(inWeek.reduce((a,b)=>a+b,0)/inWeek.length);
+    });
+    if(weeklyPower.filter(v=>v!==null).length>=2){
+      const wpCard = document.createElement('div');
+      wpCard.className='card';
+      wpCard.innerHTML = `<h2>📊 Weekly Average Power</h2><p class="muted" style="margin-bottom:8px;">Average watts across all sessions logged that week.</p><div class="chart-wrap"><canvas id="weeklyPowerChart"></canvas></div>`;
+      wrap.appendChild(wpCard);
+      setTimeout(()=>{
+        const ctx = document.getElementById('weeklyPowerChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'bar',
+          data:{ labels:weekLabels2, datasets:[{ label:'Avg watts', data:weeklyPower, backgroundColor:'rgba(168,85,247,.5)', borderColor:'#a855f7', borderWidth:1.5, borderRadius:5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'watts',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+    if(weeklyHr.filter(v=>v!==null).length>=2){
+      const whCard = document.createElement('div');
+      whCard.className='card';
+      whCard.innerHTML = `<h2>📊 Weekly Average Heart Rate</h2><p class="muted" style="margin-bottom:8px;">Average heart rate across all sessions with HR data logged that week.</p><div class="chart-wrap"><canvas id="weeklyHrChart"></canvas></div>`;
+      wrap.appendChild(whCard);
+      setTimeout(()=>{
+        const ctx = document.getElementById('weeklyHrChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'bar',
+          data:{ labels:weekLabels2, datasets:[{ label:'Avg HR', data:weeklyHr, backgroundColor:'rgba(239,68,68,.5)', borderColor:'#ef4444', borderWidth:1.5, borderRadius:5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'bpm',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Weekly calories burned — only shows up once Concept2 sync has supplied
+  // calorie data. Ties directly back to the weight-loss goal, tracked week by
+  // week rather than session by session.
+  {
+    const weeklyCals = weekKeys2.map(monday=>{
+      const weekEnd = new Date(monday+'T00:00:00'); weekEnd.setDate(weekEnd.getDate()+7);
+      const inWeek = state.log.filter(l=>{
+        const d = new Date(l.date+'T00:00:00');
+        return d>=new Date(monday+'T00:00:00') && d<weekEnd && typeof l.calories==='number';
+      });
+      if(!inWeek.length) return null;
+      return Math.round(inWeek.reduce((a,b)=>a+b.calories,0));
+    });
+    if(weeklyCals.some(v=>v!==null)){
+      const calCard = document.createElement('div');
+      calCard.className='card';
+      calCard.innerHTML = `<h2>🔥 Weekly Calories Burned</h2><p class="muted" style="margin-bottom:8px;">Total calories logged per week (from Concept2 sync) — a direct weekly signal for your weight-loss goal.</p><div class="chart-wrap"><canvas id="calChart"></canvas></div>`;
+      wrap.appendChild(calCard);
+      setTimeout(()=>{
+        const ctx = document.getElementById('calChart');
+        const cssVar = (name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        const chart = new Chart(ctx, {
+          type:'bar',
+          data:{ labels:weekLabels2, datasets:[{ label:'Calories/week', data:weeklyCals.map(v=>v||0), backgroundColor:'rgba(217,119,6,.5)', borderColor:'#d97706', borderWidth:1.5, borderRadius:5 }] },
+          options:{ responsive:true, maintainAspectRatio:false, scales:{ y:{ beginAtZero:true, grid:{color:cssVar('--chart-grid')}, ticks:{color:cssVar('--muted')}, title:{display:true,text:'kcal',color:cssVar('--muted')} }, x:{ grid:{display:false}, ticks:{color:cssVar('--muted')} } }, plugins:{legend:{display:false}} }
+        });
+        chartInstances.push(chart);
+      });
+    }
+  }
+
+  // Recent session feedback digest
+  if(state.log.length>0){
+    const recentFb = [...state.log].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,4);
+    const fbCard = document.createElement('div');
+    fbCard.className='card';
+    fbCard.innerHTML = `
+      <h2>💬 Recent Session Feedback</h2>
+      ${recentFb.map(l=>`
+        <div class="recent-fb-row">
+          <div class="top"><span>${l.date}</span><span class="badge b-${l.type}" style="font-size:10px;">${l.type}</span></div>
+          <div class="muted">${shortFeedbackLine(l)}</div>
+        </div>
+      `).join('')}
+      <p class="muted" style="margin-top:10px;">Tap a session in Log or Calendar for the full breakdown.</p>
+    `;
+    wrap.appendChild(fbCard);
+  }
+
+  // Recovery
+  const { tips: recoveryTips } = getRecoveryTips();
+  const recoveryCard = document.createElement('div');
+  recoveryCard.className='card';
+  recoveryCard.innerHTML = `
+    <h2>🧘 Recovery</h2>
+    <ul class="feedback-list">
+      ${recoveryTips.map(t=>`<li><span class="ic">•</span><span>${t}</span></li>`).join('')}
+    </ul>
+  `;
+  wrap.appendChild(recoveryCard);
+
+  // Cross-training
+  const phase = getPhase(getProgramWeekNumber());
+  const xtrain = getCrossTrainingTips(phase);
+  const xtrainCard = document.createElement('div');
+  xtrainCard.className='card';
+  xtrainCard.innerHTML = `
+    <h2>💪 Cross-Training</h2>
+    <p class="muted" style="margin-bottom:12px;">Pairs with rowing to build fitness faster and support a weight-loss goal without overloading your rowing recovery.</p>
+    ${xtrain.map(x=>`<div class="xtrain-item"><b>${x.title}</b><div class="muted">${x.text}</div></div>`).join('')}
+  `;
+  wrap.appendChild(xtrainCard);
+
+  return wrap;
+}
+
+/* ---------- Settings ---------- */
+function renderSettings(){
+  const wrap = document.createElement('div');
+
+  const appearanceCard = document.createElement('div');
+  appearanceCard.className='card';
+  const themeOptions = [['light','☀️ Light'],['dark','🌙 Dark'],['auto','🖥️ Match system']];
+  const palettes = [
+    ['teal','Teal','#14b8a6'],['emerald','Emerald','#10b981'],['forest','Forest','#22c55e'],['lime','Lime','#84cc16'],
+    ['amber','Amber','#f59e0b'],['orange','Orange','#f97316'],['coral','Coral','#f43f5e'],['rose','Rose','#ec4899'],
+    ['magenta','Magenta','#d946ef'],['violet','Violet','#8b5cf6'],['indigo','Indigo','#6366f1'],['ocean','Ocean','#3b82f6'],
+    ['sky','Sky','#0ea5e9'],['cyan','Cyan','#06b6d4'],['graphite','Graphite','#64748b']
+  ];
+  appearanceCard.innerHTML = `
+    <h2>🎨 Appearance</h2>
+    <h3>Mode</h3>
+    ${themeOptions.map(([val,label])=>`<button class="choice-btn ${state.theme===val?'selected':''}" data-theme-choice="${val}">${label}</button>`).join('')}
+    <h3 style="margin-top:16px;">Accent</h3>
+    <div class="palette-grid">${palettes.map(([val,label,color])=>`<button class="palette-btn ${state.accent===val?'selected':''}" data-accent-choice="${val}"><span class="palette-swatch" style="background:${color}"></span>${label}</button>`).join('')}</div>
+    <h3 style="margin-top:16px;">Card style</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><button class="choice-btn ${state.uiStyle==='soft'?'selected':''}" data-ui-choice="soft">Soft depth</button><button class="choice-btn ${state.uiStyle==='flat'?'selected':''}" data-ui-choice="flat">Clean flat</button></div>
+  `;
+  wrap.appendChild(appearanceCard);
+
+  const profileCard = document.createElement('div');
+  profileCard.className='card';
+  profileCard.innerHTML = `
+    <h2>Profile</h2>
+    <p class="muted">Training days: ${state.profile.days.map(d=>DOW[d]).join(', ')}</p>
+    <p class="muted">Program start: ${state.profile.startDate}</p>
+    <button class="btn secondary" id="editDaysBtn">Change training days</button>
+    <button class="btn secondary" style="margin-top:10px;" id="retestBtn">Log a fresh 2k retest</button>
+  `;
+  wrap.appendChild(profileCard);
+
+  const hist=getTrainingHistorySignal();
+  const adaptCard=document.createElement('div');
+  adaptCard.className='card';
+  adaptCard.innerHTML=`
+    <h2>🧠 Adaptive coaching</h2>
+    <p class="muted">Use your existing Logbook history to set session duration, recent load and hard/easy balance — including workouts from before you installed ErgCoach.</p>
+    <div class="switch-row"><div><b>Adapt from workout history</b><div class="muted">Recommended when Concept2 sync or imported history is available</div></div><input type="checkbox" id="historyAdaptation" ${state.profile.historyAdaptation!==false?'checked':''}></div>
+    <label>History window</label>
+    <select id="historyLookbackDays"><option value="28" ${Number(state.profile.historyLookbackDays)===28?'selected':''}>Last 4 weeks</option><option value="56" ${Number(state.profile.historyLookbackDays)===56?'selected':''}>Last 8 weeks</option><option value="84" ${Number(state.profile.historyLookbackDays)===84?'selected':''}>Last 12 weeks</option><option value="180" ${Number(state.profile.historyLookbackDays)===180?'selected':''}>Last 6 months</option></select>
+    ${hist.established?`<div class="sync-meta"><div class="stat"><div class="val">${hist.recent28.length}</div><div class="lab">sessions / 28d</div></div><div class="stat"><div class="val">${hist.typicalMinutes?Math.round(hist.typicalMinutes)+' min':'—'}</div><div class="lab">typical session</div></div><div class="stat"><div class="val">${Math.round(hist.weeklyMinutes)} min</div><div class="lab">recent weekly load</div></div><div class="stat"><div class="val">${hist.hard7}</div><div class="lab">hard / 7d</div></div></div>`:'<div class="note" style="margin-top:10px;">Sync or import at least four recent workouts and ErgCoach will start anchoring the plan to your actual training history.</div>'}
+    ${state.profile.historySeed2kDate?`<div class="note info" style="margin-top:10px;">Pace estimate seeded from Logbook (${state.profile.historySeed2kKind||'historical evidence'}, ${state.profile.historySeed2kDate}). Current estimated 2k: <b>${fmtTimeMMSS(state.profile.est2kTime)}</b>.</div>`:''}
+  `;
+  wrap.appendChild(adaptCard);
+
+  const syncCard = document.createElement('div');
+  syncCard.className='card';
+  const hasToken = !!state.profile.c2Token;
+  syncCard.innerHTML = `
+    <h2>🔗 Concept2 Logbook Sync</h2>
+    <p class="muted">Pull workouts you've already logged with ErgData into ErgCoach automatically, using a personal access token from your Concept2 account.</p>
+    <label>Personal access token</label>
+    <input type="password" id="c2token" placeholder="Paste token here" value="${hasToken?state.profile.c2Token:''}">
+    <p class="muted" style="margin-top:6px;">Get one at <b>log.concept2.com</b> → Edit Profile → Applications → "Concept2 Logbook API integration" → generate token. It's long-lived, so you only need to do this once.</p>
+    <div class="switch-row"><div><b>Automatic sync</b><div class="muted">On launch, app resume, reconnect and periodically</div></div><input type="checkbox" id="c2AutoSync" ${state.profile.c2AutoSync!==false?'checked':''}></div>
+    <label>Automatic sync interval</label>
+    <select id="c2SyncMinutes"><option value="15" ${Number(state.profile.c2SyncMinutes)===15?'selected':''}>Every 15 minutes</option><option value="30" ${Number(state.profile.c2SyncMinutes)===30?'selected':''}>Every 30 minutes</option><option value="60" ${Number(state.profile.c2SyncMinutes)===60?'selected':''}>Every hour</option></select>
+    <div class="sync-row" style="margin-top:12px;"><button class="btn" id="syncBtn">🔄 Save &amp; sync now</button></div>
+    <div class="sync-meta">
+      <div class="stat"><div class="val">${state.profile.c2LastSync ? new Date(state.profile.c2LastSync).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : 'Never'}</div><div class="lab">last sync</div></div>
+      <div class="stat"><div class="val">${state.profile.c2LastSyncError ? 'Needs attention' : (state.profile.c2AutoSync!==false?'Automatic':'Manual')}</div><div class="lab">sync mode</div></div>
+    </div>
+    ${state.profile.c2LastSyncError ? `<div class="note error" style="margin-top:10px;">Last sync error: ${state.profile.c2LastSyncError}</div>` : ''}
+    <div id="syncMsg"></div>
+  `;
+  wrap.appendChild(syncCard);
+
+  const dataCard = document.createElement('div');
+  dataCard.className='card';
+  dataCard.innerHTML = `
+    <h2>Data</h2>
+    <p class="muted">Move history between ErgCoach versions or import older workout data.</p>
+    <button class="btn secondary" id="importBtn">📥 Import previous data (.json / .csv)</button>
+    <input type="file" id="importFile" accept=".json,.csv,application/json,text/csv" class="hidden">
+    <button class="btn secondary" style="margin-top:8px;" id="exportBtn">📤 Export full backup (.json)</button>
+    <button class="btn danger" style="margin-top:10px;" id="resetBtn">Reset all data</button>
+  `;
+  wrap.appendChild(dataCard);
+
+  setTimeout(()=>{
+    wrap.querySelectorAll('button[data-theme-choice]').forEach(b=>{ b.onclick=()=>{ state.theme=b.dataset.themeChoice; saveState(); applyTheme(); render(); }; });
+    wrap.querySelectorAll('button[data-accent-choice]').forEach(b=>{ b.onclick=()=>{ state.accent=b.dataset.accentChoice; saveState(); applyTheme(); render(); }; });
+    wrap.querySelectorAll('button[data-ui-choice]').forEach(b=>{ b.onclick=()=>{ state.uiStyle=b.dataset.uiChoice; saveState(); applyTheme(); render(); }; });
+    document.getElementById('editDaysBtn').onclick=()=>openDaysModal();
+    document.getElementById('retestBtn').onclick=()=>{
+      openLogModal({type:'TEST', title:'2,000m Time Trial', targetSplit: state.profile.est2kTime/4}, todayStr(), null);
+    };
+    document.getElementById('historyAdaptation').onchange=(e)=>{ state.profile.historyAdaptation=e.target.checked; rebuildCalibrationFromLog(); saveState(); render(); };
+    document.getElementById('historyLookbackDays').onchange=(e)=>{ state.profile.historyLookbackDays=Number(e.target.value)||56; rebuildCalibrationFromLog(); saveState(); render(); };
+    document.getElementById('syncBtn').onclick=async ()=>{
+      const val = document.getElementById('c2token').value.trim();
+      if(!val){ alert('Paste your access token first.'); return; }
+      state.profile.c2Token = val;
+      state.profile.c2AutoSync = document.getElementById('c2AutoSync').checked;
+      state.profile.c2SyncMinutes = Number(document.getElementById('c2SyncMinutes').value)||15;
+      saveState();
+      const msg = document.getElementById('syncMsg');
+      msg.innerHTML = `<div class="note info">Syncing…</div>`;
+      const result = await syncConcept2({reason:'manual'});
+      if(result.ok){
+        const parts = [`${result.incremental?'checked recent Logbook changes':'scanned your Logbook history'} (${result.fetchedTotal} result${result.fetchedTotal===1?'':'s'})`, `added ${result.added} new`];
+        if(result.olderThanProgram>0) parts.push(`${result.olderThanProgram} from before you started ErgCoach — these now inform your training-volume and intensity adaptation`);
+        if(result.enriched>0) parts.push(`added heart rate/stroke rate/interval detail to ${result.enriched} session${result.enriched===1?'':'s'} you'd already logged manually`);
+        msg.innerHTML = `<div class="note info">✅ Synced — ${parts.join(', ')}. Tap any session in Log or Calendar to see the full breakdown.</div>`;
+      } else {
+        msg.innerHTML = `<div class="note error">⚠️ ${result.error}<br><br>If this keeps failing, the Concept2 API may be blocking direct browser requests (CORS) from this domain — a tiny serverless proxy (e.g. a one-file Cloudflare Worker) that forwards the request with the same headers would fix it.</div>`;
+      }
+      render();
+    };
+    document.getElementById('c2AutoSync').onchange=(e)=>{ state.profile.c2AutoSync=e.target.checked; saveState(); if(e.target.checked) maybeAutoSync('enabled',true); };
+    document.getElementById('c2SyncMinutes').onchange=(e)=>{ state.profile.c2SyncMinutes=Number(e.target.value)||15; saveState(); };
+    document.getElementById('importBtn').onclick=()=>document.getElementById('importFile').click();
+    document.getElementById('importFile').onchange=async(e)=>{ const file=e.target.files&&e.target.files[0]; if(file) await handleImportFile(file); e.target.value=''; };
+    document.getElementById('exportBtn').onclick=()=>{
+      const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ergcoach-data.json';
+      a.click();
+    };
+    document.getElementById('resetBtn').onclick=()=>{
+      if(confirm('This deletes your profile and all logged workouts. Continue?')){
+        localStorage.removeItem(STORE_KEY);
+        state = { profile:null, log:[], currentTab:'today', theme:'auto', accent:'teal', uiStyle:'soft' };
+        onboardState = { step:1, hasTest:null, testTime:'', days:[2,4,6] };
+        render();
+      }
+    };
+  });
+  return wrap;
+}
+function parseCSVRows(text){
+  const firstLine=(text.split(/\r?\n/,1)[0]||'');
+  const counts={',':(firstLine.match(/,/g)||[]).length,';':(firstLine.match(/;/g)||[]).length,'\t':(firstLine.match(/\t/g)||[]).length};
+  const delim=Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0];
+  const rows=[]; let row=[], cell='', q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i], n=text[i+1];
+    if(c==='"' && q && n==='"'){ cell+='"'; i++; }
+    else if(c==='"'){ q=!q; }
+    else if(c===delim && !q){ row.push(cell); cell=''; }
+    else if((c==='\n'||c==='\r') && !q){ if(c==='\r'&&n==='\n') i++; row.push(cell); if(row.some(x=>x.trim()!=='')) rows.push(row); row=[]; cell=''; }
+    else cell+=c;
+  }
+  row.push(cell); if(row.some(x=>x.trim()!=='')) rows.push(row);
+  return rows;
+}
+function normalizeImportedEntry(raw, idx){
+  const get=(...keys)=>{ for(const k of keys){ const found=Object.keys(raw).find(x=>x.toLowerCase().replace(/[^a-z0-9]/g,'')===k.toLowerCase().replace(/[^a-z0-9]/g,'')); if(found!==undefined && raw[found]!=='' && raw[found]!=null) return raw[found]; } return null; };
+  let date=String(get('date','workoutdate','timestamp')||'').slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){
+    const d=new Date(get('date','workoutdate','timestamp')); if(isNaN(d)) return null; date=dateKeyFromObj(d);
+  }
+  const meters=Number(get('actualMeters','meters','distance','distanceMeters'));
+  let seconds=Number(get('actualSeconds','seconds','durationSeconds'));
+  if(!isFinite(seconds) || seconds<=0) seconds=parseMMSS(get('time','duration','elapsed','elapsedTime'));
+  if(!isFinite(meters)||meters<=0||!isFinite(seconds)||seconds<=0) return null;
+  const rawType=get('type','zone','workoutType'); let type=String(rawType||'UT2').toUpperCase(); if(!ZONES[type]) type='UT2';
+  const rpeN=Number(get('rpe','effort')); const hrN=Number(get('avgHeartRate','heartRate','hr','averageHeartRate')); const srN=Number(get('strokeRate','spm','avgStrokeRate'));
+  const entry={id:String(get('id')||`import-${Date.now()}-${idx}-${Math.random().toString(36).slice(2,7)}`),date,type,autoClassified:!rawType,targetSplit:null,actualMeters:meters,actualSeconds:seconds,rpe:isFinite(rpeN)&&rpeN>=1&&rpeN<=10?rpeN:null,notes:String(get('notes','note','comment')||''),source:'import'}; if(entry.autoClassified) entry.type=inferSessionZone(entry,state.profile&&state.profile.est2kTime);
+  const target=Number(get('targetSplit')); if(isFinite(target)&&target>0) entry.targetSplit=target;
+  if(isFinite(hrN)&&hrN>0) entry.heartRate={average:hrN}; if(isFinite(srN)&&srN>0) entry.strokeRate=srN;
+  return entry;
+}
+function importDuplicate(entry){
+  return state.log.some(l=>String(l.id)===String(entry.id) || (l.date===entry.date && Math.abs(l.actualMeters-entry.actualMeters)<5 && Math.abs(l.actualSeconds-entry.actualSeconds)<3));
+}
+async function handleImportFile(file){
+  try{
+    const text=await file.text(); let entries=[], fullBackup=null;
+    if(file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{') || text.trim().startsWith('[')){
+      const obj=JSON.parse(text); fullBackup=(obj&&obj.profile&&Array.isArray(obj.log))?obj:null;
+      const arr=Array.isArray(obj)?obj:(Array.isArray(obj.log)?obj.log:[]);
+      entries=arr.map((x,i)=>normalizeImportedEntry(x,i)).filter(Boolean);
+    } else {
+      const rows=parseCSVRows(text); if(rows.length<2) throw new Error('CSV has no data rows.');
+      const headers=rows[0].map(x=>x.trim()); entries=rows.slice(1).map((r,i)=>normalizeImportedEntry(Object.fromEntries(headers.map((h,j)=>[h,r[j]??''])),i)).filter(Boolean);
+    }
+    if(!entries.length) throw new Error('No valid workouts found. Expected date, distance/meters and time/seconds.');
+    const dup=entries.filter(importDuplicate); const fresh=entries.filter(x=>!importDuplicate(x));
+    openImportPreview(file.name,entries,fresh,dup,fullBackup);
+  }catch(e){ alert('Could not import file: '+(e.message||e)); }
+}
+function openImportPreview(name, entries, fresh, dup, fullBackup){
+  const root=document.getElementById('modalRoot'); const dates=entries.map(x=>x.date).sort();
+  root.innerHTML=`<div class="modal-bg"><div class="modal"><button class="close-x" id="closeImport">×</button><h2>📥 Import preview</h2><p class="muted">${name}</p><div class="stat-row"><div class="stat"><div class="val">${entries.length}</div><div class="lab">valid rows</div></div><div class="stat"><div class="val">${fresh.length}</div><div class="lab">new</div></div><div class="stat"><div class="val">${dup.length}</div><div class="lab">duplicates</div></div></div><p class="muted" style="margin-top:10px;">Range: ${dates[0]} → ${dates[dates.length-1]}. Duplicates are skipped automatically.</p><div class="import-preview"><table class="detail-table">${fresh.slice(0,20).map(x=>`<tr><td>${x.date}</td><td>${x.type}</td><td style="text-align:right;">${Math.round(x.actualMeters)}m · ${fmtTimeMMSS(x.actualSeconds)}</td></tr>`).join('')}</table></div><button class="btn" style="margin-top:14px;" id="mergeImport">Merge ${fresh.length} new workout${fresh.length===1?'':'s'}</button>${fullBackup?'<button class="btn secondary" style="margin-top:8px;" id="replaceImport">Restore this full ErgCoach backup</button>':''}<div class="note" style="margin-top:12px;">Merge keeps your current profile/settings. Full restore replaces the current profile, history, theme and settings.</div></div></div>`;
+  document.getElementById('closeImport').onclick=()=>root.innerHTML='';
+  document.getElementById('mergeImport').onclick=()=>{ state.log.push(...fresh); rebuildCalibrationFromLog(); saveState(); root.innerHTML=''; render(); };
+  if(fullBackup) document.getElementById('replaceImport').onclick=()=>{ if(confirm('Replace current ErgCoach data with this backup?')){ state=fullBackup; if(!state.theme)state.theme='auto'; if(!state.accent)state.accent='teal'; if(!state.uiStyle)state.uiStyle='soft'; if(state.profile&&!state.profile.baseline2kTime)state.profile.baseline2kTime=state.profile.est2kTime; if(state.profile&&typeof state.profile.historyAdaptation!=='boolean')state.profile.historyAdaptation=true; if(state.profile&&!state.profile.historyLookbackDays)state.profile.historyLookbackDays=56; rebuildCalibrationFromLog(); saveState(); root.innerHTML=''; applyTheme(); render(); } };
+}
+
+function openDaysModal(){
+  const root = document.getElementById('modalRoot');
+  const tmp = [...state.profile.days];
+  root.innerHTML = `
+    <div class="modal-bg"><div class="modal">
+      <button class="close-x" id="closeDays">×</button>
+      <h2>Training days</h2>
+      <div class="day-check">${DOW.map((d,i)=>`<label><input type="checkbox" data-dow="${i}" ${tmp.includes(i)?'checked':''}/>${d}</label>`).join('')}</div>
+      <button class="btn" style="margin-top:18px;" id="saveDays">Save</button>
+    </div></div>`;
+  root.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    cb.onchange=()=>{
+      const idx = parseInt(cb.dataset.dow);
+      if(cb.checked){ if(!tmp.includes(idx)) tmp.push(idx); } else { const i=tmp.indexOf(idx); if(i>-1) tmp.splice(i,1); }
+    };
+  });
+  document.getElementById('closeDays').onclick=()=>{ root.innerHTML=''; };
+  document.getElementById('saveDays').onclick=()=>{
+    if(tmp.length<3){ alert('Pick at least 3 days.'); return; }
+    state.profile.days = tmp.sort((a,b)=>a-b);
+    saveState(); root.innerHTML=''; render();
+  };
+}
+
+/* ---------- Log modal ---------- */
+function openLogModal(workout, dateKey, existing){
+  const root = document.getElementById('modalRoot');
+  const existingHr = existing && existing.heartRate && typeof existing.heartRate.average==='number' ? existing.heartRate.average : '';
+  const existingSr = existing && typeof existing.strokeRate==='number' ? existing.strokeRate : '';
+  root.innerHTML = `
+    <div class="modal-bg"><div class="modal">
+      <button class="close-x" id="closeLog">×</button>
+      <h2>Log: ${workout.title}</h2>
+      <p class="muted">${workout.structure||''}</p>
+      <label>Total distance (meters)</label>
+      <input type="number" id="lm-meters" value="${existing?existing.actualMeters:''}" placeholder="e.g. 4500">
+      <label>Total time (mm:ss)</label>
+      <input type="text" id="lm-time" value="${existing?fmtTimeMMSS(existing.actualSeconds):''}" placeholder="e.g. 20:00">
+      <label>RPE — how hard did it feel? (1=very easy, 10=max effort)</label>
+      <input type="range" id="lm-rpe" min="1" max="10" value="${existing&&typeof existing.rpe==='number'?existing.rpe:(ZONES[workout.type]?Math.round(ZONES[workout.type].rpe):5)}">
+      <div class="muted" id="lm-rpe-val" style="text-align:center;font-weight:700;"></div>
+      <label>Avg heart rate (bpm, optional)</label>
+      <input type="number" id="lm-hr" value="${existingHr}" placeholder="e.g. 142">
+      <label>Avg stroke rate (spm, optional)</label>
+      <input type="number" id="lm-sr" value="${existingSr}" placeholder="e.g. 24">
+      <label>Notes (optional)</label>
+      <input type="text" id="lm-notes" value="${existing?(existing.notes||''):''}" placeholder="How did it feel?">
+      <button class="btn" style="margin-top:18px;" id="lm-save">Save session</button>
+      ${existing?'<button class="btn secondary" style="margin-top:8px;" id="lm-delete">Delete entry</button>':''}
+    </div></div>`;
+  const rpeInput = document.getElementById('lm-rpe');
+  const rpeVal = document.getElementById('lm-rpe-val');
+  const updateRpe = ()=> rpeVal.textContent = rpeInput.value+'/10';
+  rpeInput.oninput = updateRpe; updateRpe();
+  document.getElementById('closeLog').onclick=()=>{ root.innerHTML=''; };
+  if(existing){
+    document.getElementById('lm-delete').onclick=()=>{
+      state.log = state.log.filter(l=>l.id!==existing.id);
+      rebuildCalibrationFromLog();
+      saveState(); root.innerHTML=''; render();
+    };
+  }
+  document.getElementById('lm-save').onclick=()=>{
+    const meters = parseFloat(document.getElementById('lm-meters').value);
+    const secs = parseMMSS(document.getElementById('lm-time').value);
+    const rpe = parseInt(rpeInput.value);
+    const notes = document.getElementById('lm-notes').value;
+    const hrVal = parseInt(document.getElementById('lm-hr').value);
+    const srVal = parseInt(document.getElementById('lm-sr').value);
+    if(!meters || !secs){ alert('Enter both distance and time.'); return; }
+    // Spread `existing` first so any synced extras (heart rate detail, stroke
+    // rate, calories, interval splits, source) survive an edit instead of
+    // being wiped out by this basic form.
+    const entry = {
+      ...(existing||{}),
+      id: existing?existing.id:(Date.now()+''+Math.random()),
+      date: dateKey,
+      type: workout.type,
+      targetSplit: workout.targetSplit||null,
+      actualMeters: meters,
+      actualSeconds: secs,
+      rpe, notes,
+    };
+    if(!isNaN(hrVal)) entry.heartRate = { ...(entry.heartRate||{}), average: hrVal };
+    if(!isNaN(srVal)) entry.strokeRate = srVal;
+    const isNew = !existing;
+    if(existing){
+      state.log = state.log.map(l=>l.id===existing.id?entry:l);
+    } else {
+      state.log.push(entry);
+    }
+    rebuildCalibrationFromLog();
+    saveState();
+    root.innerHTML='';
+    render();
+    if(isNew) showPostLogFeedback(entry);
+  };
+}
+
+// Immediately after logging a brand-new session, surface the same good/improve
+// feedback and a recovery nudge — addresses "what was good / what to improve"
+// and "recovery options" right when it's most useful, not just buried in a tab.
+// Renders one structured feedback item as observation / meaning / fix, instead
+// of a single flat sentence — makes the "why" and "what to do" explicit.
+function renderFeedbackItem(item){
+  const icon = item.type==='good' ? '✅' : '🔧';
+  return `
+    <li class="feedback-item">
+      <div class="fb-obs"><span class="ic">${icon}</span><span>${item.observation}</span></div>
+      <div class="fb-meaning"><b>Why it matters:</b> ${item.meaning}</div>
+      <div class="fb-fix"><b>${item.type==='good'?'Keep it up:':'How to fix it:'}</b> ${item.fix}</div>
+    </li>`;
+}
+function showPostLogFeedback(entry){
+  const { good, improve } = computeSessionFeedback(entry);
+  const { tips: recoveryTips, isHardDay } = getRecoveryTips();
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `
+    <div class="modal-bg"><div class="modal">
+      <button class="close-x" id="closePostLog">×</button>
+      <h2>Nice work 🎉</h2>
+      ${good.length?`<h3 style="margin-top:14px;">✅ What went well</h3><ul class="feedback-list feedback-list-structured">${good.map(renderFeedbackItem).join('')}</ul>`:''}
+      ${improve.length?`<h3 style="margin-top:14px;">🔧 Worth working on</h3><ul class="feedback-list feedback-list-structured">${improve.map(renderFeedbackItem).join('')}</ul>`:''}
+      <h3 style="margin-top:14px;">🧘 ${isHardDay?'Recovery for today':'Quick recovery tip'}</h3>
+      <ul class="feedback-list">${recoveryTips.slice(0,isHardDay?3:1).map(t=>`<li><span class="ic">•</span><span>${t}</span></li>`).join('')}</ul>
+      <button class="btn" style="margin-top:18px;" id="postLogDone">Done</button>
+    </div></div>`;
+  document.getElementById('closePostLog').onclick=()=>{ root.innerHTML=''; };
+  document.getElementById('postLogDone').onclick=()=>{ root.innerHTML=''; };
+}
+
+/* ---------- Session detail modal (full individual workout analytics) ---------- */
+function hasExtraDetail(entry){
+  return !!(entry && (entry.heartRate || typeof entry.strokeRate==='number' || entry.workoutDetail || typeof entry.calories==='number' || typeof entry.dragFactor==='number'));
+}
+function getEntryAvgSplit(entry){
+  return entry && entry.actualMeters>0 && entry.actualSeconds>0 ? entry.actualSeconds/(entry.actualMeters/500) : null;
+}
+function getEntryAvgPower(entry){
+  const split = getEntryAvgSplit(entry);
+  return split ? powerFromSplit(split) : null;
+}
+function openSessionDetail(entry, workoutForEdit){
+  detailChartInstances.forEach(c=>c.destroy());
+  detailChartInstances=[];
+  const root = document.getElementById('modalRoot');
+  const actualSplit = getEntryAvgSplit(entry);
+  const actualPower = getEntryAvgPower(entry);
+  const hrAvg = shortHeartRate(entry.heartRate);
+  const benchmarkSplit = entry.targetSplit || ((state.profile && ZONES[entry.type]) ? zoneTargetSplit(entry.type,state.profile.est2kTime) : null);
+  const benchmarkPower = benchmarkSplit ? powerFromSplit(benchmarkSplit) : null;
+  const benchmarkLabel = entry.targetSplit ? 'Workout target' : 'Current zone benchmark';
+  const paceDelta = benchmarkSplit && actualSplit ? actualSplit-benchmarkSplit : null;
+  const paceDeltaHtml = paceDelta===null ? '' : `<div class="pace-delta ${paceDelta>0?'slower':''}">${paceDelta<=0?'▲':'▼'} ${Math.abs(paceDelta).toFixed(1)}s/500m ${paceDelta<=0?'faster':'slower'} than ${entry.targetSplit?'target':'current zone benchmark'}</div>`;
+
+  const metricTiles = [
+    ['Distance', `${Math.round(entry.actualMeters||0).toLocaleString()}m`],
+    ['Time', fmtTimeMMSS(entry.actualSeconds)],
+    ['Avg pace', actualSplit?`${fmtSplit(actualSplit)}/500m`:'—'],
+    ['Avg power', actualPower?`${Math.round(actualPower)} W`:'—'],
+    ['Avg HR', hrAvg!==null?`${hrAvg} bpm`:'—'],
+    ['Stroke rate', typeof entry.strokeRate==='number'?`${entry.strokeRate} spm`:'—'],
+  ];
+  if(typeof entry.calories==='number') metricTiles.push(['Calories',`${Math.round(entry.calories)} kcal`]);
+  if(typeof entry.rpe==='number') metricTiles.push(['RPE',`${entry.rpe}/10`]);
+  if(typeof entry.dragFactor==='number') metricTiles.push(['Drag factor',`${entry.dragFactor}`]);
+
+  // PM5-style split/interval detail table.
+  let splitsHtml = '';
+  const seq = entry.workoutDetail && (entry.workoutDetail.intervals || entry.workoutDetail.splits);
+  let hasChartablePaces = false, hasChartableHr = false, hasChartableSr = false;
+  if(seq && seq.length){
+    const label = entry.workoutDetail.intervals ? 'Intervals' : 'Splits';
+    let cumTime = 0;
+    const segRows = seq.map((it,i)=>{
+      const segTime = Number(it.time)||0;
+      cumTime += segTime;
+      const itSplit = (it.distance && it.time) ? fmtSplit(it.time/(it.distance/500)) : '—';
+      const itHr = shortHeartRate(it.heartRate);
+      const itPower = (it.distance && it.time) ? Math.round(powerFromSplit(it.time/(it.distance/500))) : null;
+      return `<tr><td>${i+1}</td><td>${fmtTimeMMSS(cumTime)}</td><td>${it.distance||'—'}m</td><td>${itSplit}</td><td>${itPower!==null?itPower:'—'}</td><td>${it.strokeRate||'—'}</td><td>${itHr!==null?itHr:'—'}</td></tr>`;
+    }).join('');
+    splitsHtml = `
+      <h3 style="margin-top:16px;">${label}</h3>
+      <table class="detail-table">
+        <tr><th>#</th><th>Time</th><th>Dist</th><th>/500m</th><th>W</th><th>SPM</th><th>HR</th></tr>
+        <tr class="total-row"><td>Total</td><td>${fmtTimeMMSS(entry.actualSeconds)}</td><td>${entry.actualMeters}m</td><td>${actualSplit?fmtSplit(actualSplit):'—'}</td><td>${actualPower?Math.round(actualPower):'—'}</td><td>${typeof entry.strokeRate==='number'?entry.strokeRate:'—'}</td><td>${hrAvg!==null?hrAvg:'—'}</td></tr>
+        ${segRows}
+      </table>`;
+    hasChartablePaces = seq.filter(x=>x.distance&&x.time).length>=2;
+    hasChartableHr = seq.map(x=>shortHeartRate(x.heartRate)).filter(x=>x!==null).length>=2;
+    hasChartableSr = seq.filter(x=>typeof x.strokeRate==='number' && isFinite(x.strokeRate)).length>=2;
+  }
+
+  // Recent sessions in the same zone, including the selected workout. This
+  // means manually logged workouts still get a useful figure even without PM5 splits.
+  const comparison = state.log
+    .filter(x=>x.type===entry.type && x.actualMeters>0 && x.actualSeconds>0)
+    .sort((a,b)=>a.date.localeCompare(b.date))
+    .slice(-8);
+  const hasHistoryChart = comparison.length>=2;
+  const { items } = computeSessionFeedback(entry);
+
+  root.innerHTML = `
+    <div class="modal-bg"><div class="modal">
+      <button class="close-x" id="closeDetail">×</button>
+      <h2>${entry.date} <span class="badge b-${entry.type}" style="font-size:11px;">${entry.type}</span></h2>
+      ${paceDeltaHtml}
+      <div class="detail-kpis">${metricTiles.map(([l,v])=>`<div class="detail-kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
+
+      ${benchmarkPower && actualPower ? `<div class="detail-chart-card"><h3>Power vs ${benchmarkLabel}</h3><div class="muted">A quick view of how the whole workout compared with its intended intensity.</div><div class="chart-wrap" style="height:145px;"><canvas id="workoutBenchmarkChart"></canvas></div></div>`:''}
+
+      ${hasChartablePaces || hasChartableHr ? `<div class="detail-chart-card"><h3>Split-by-split performance</h3><div class="muted">Pace${hasChartableHr?' and heart rate':''} across the workout.</div><div class="chart-wrap" style="height:190px;"><canvas id="workoutDetailChart"></canvas></div></div>`:''}
+
+      ${hasChartableSr ? `<div class="detail-chart-card"><h3>Stroke rate by split</h3><div class="muted">Use this with the pace plot to see whether speed came from rate or power per stroke.</div><div class="chart-wrap" style="height:155px;"><canvas id="workoutStrokeChart"></canvas></div></div>`:''}
+
+      ${hasHistoryChart ? `<div class="detail-chart-card"><h3>Recent ${entry.type} comparison</h3><div class="muted">Average pace across your latest sessions in this training zone.</div><div class="chart-wrap" style="height:175px;"><canvas id="workoutHistoryChart"></canvas></div></div>`:''}
+
+      ${splitsHtml}
+      <h3 style="margin-top:16px;">Coach's Notes</h3>
+      <ul class="feedback-list feedback-list-structured">${items.map(renderFeedbackItem).join('')}</ul>
+      ${entry.notes?`<p class="muted" style="margin-top:12px;">“${entry.notes}”</p>`:''}
+      <button class="btn secondary" style="margin-top:18px;" id="detailEdit">Edit basic info</button>
+    </div></div>`;
+
+  document.getElementById('closeDetail').onclick=()=>{
+    detailChartInstances.forEach(c=>c.destroy()); detailChartInstances=[]; root.innerHTML='';
+  };
+  document.getElementById('detailEdit').onclick=()=>{
+    detailChartInstances.forEach(c=>c.destroy()); detailChartInstances=[]; root.innerHTML='';
+    openLogModal(workoutForEdit, entry.date, entry);
+  };
+
+  setTimeout(()=>{
+    const accent = cssVar('--teal');
+    const accent2 = cssVar('--teal2');
+    const muted = cssVar('--muted');
+    const grid = cssVar('--chart-grid');
+    const text = cssVar('--text');
+
+    // Whole-workout figure — available for essentially every training entry.
+    const bctx = document.getElementById('workoutBenchmarkChart');
+    if(bctx && benchmarkPower && actualPower){
+      const chart = new Chart(bctx, {
+        type:'bar',
+        data:{ labels:['This workout', benchmarkLabel], datasets:[{ data:[Math.round(actualPower),Math.round(benchmarkPower)], backgroundColor:[colorWithAlpha(accent,.72),colorWithAlpha(accent2,.28)], borderColor:[accent,accent2], borderWidth:1.5, borderRadius:7 }] },
+        options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, scales:{ x:{ beginAtZero:false, grid:{color:grid}, ticks:{color:muted}, title:{display:true,text:'average watts',color:muted} }, y:{grid:{display:false},ticks:{color:text}} }, plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>`${c.raw} W`}}} }
+      });
+      detailChartInstances.push(chart);
+    }
+
+    // PM5 split/interval pace and heart rate.
+    const dctx = document.getElementById('workoutDetailChart');
+    if(dctx && seq && (hasChartablePaces || hasChartableHr)){
+      const labels = seq.map((x,i)=>'#'+(i+1));
+      const datasets=[];
+      if(hasChartablePaces) datasets.push({ label:'Pace (sec/500m)', data:seq.map(x=>(x.distance&&x.time)?+(x.time/(x.distance/500)).toFixed(1):null), borderColor:accent, backgroundColor:colorWithAlpha(accent,.16), tension:.25, pointRadius:3, pointBackgroundColor:accent, fill:true, borderWidth:2.5, yAxisID:'y' });
+      if(hasChartableHr) datasets.push({ label:'Heart rate (bpm)', data:seq.map(x=>shortHeartRate(x.heartRate)), borderColor:'#ef4444', backgroundColor:'rgba(239,68,68,.08)', tension:.25, pointRadius:3, fill:false, borderWidth:2, yAxisID:'y1' });
+      const scales={x:{grid:{display:false},ticks:{color:muted}}};
+      if(hasChartablePaces) scales.y={reverse:true,position:'left',grid:{color:grid},ticks:{color:muted},title:{display:true,text:'sec/500m',color:muted}};
+      if(hasChartableHr) scales.y1={position:'right',grid:{display:false},ticks:{color:muted},title:{display:true,text:'bpm',color:muted}};
+      const chart=new Chart(dctx,{type:'line',data:{labels,datasets},options:{responsive:true,maintainAspectRatio:false,scales,plugins:{legend:{display:datasets.length>1,labels:{color:muted}}}}});
+      detailChartInstances.push(chart);
+    }
+
+    // Stroke rate figure where split-level rate is available.
+    const sctx=document.getElementById('workoutStrokeChart');
+    if(sctx && seq && hasChartableSr){
+      const labels=seq.map((x,i)=>'#'+(i+1));
+      const data=seq.map(x=>typeof x.strokeRate==='number'?x.strokeRate:null);
+      const chart=new Chart(sctx,{type:'line',data:{labels,datasets:[{label:'Stroke rate',data,borderColor:accent2,backgroundColor:colorWithAlpha(accent2,.14),tension:.25,pointRadius:3,fill:true,borderWidth:2.3}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{grid:{color:grid},ticks:{color:muted},title:{display:true,text:'strokes/min',color:muted}},x:{grid:{display:false},ticks:{color:muted}}},plugins:{legend:{display:false}}}});
+      detailChartInstances.push(chart);
+    }
+
+    // Context chart for this session against recent workouts of the same type.
+    const hctx=document.getElementById('workoutHistoryChart');
+    if(hctx && hasHistoryChart){
+      const labels=comparison.map(x=>x.date.slice(5));
+      const data=comparison.map(x=>+getEntryAvgSplit(x).toFixed(1));
+      const pointColors=comparison.map(x=>x.id===entry.id?accent:colorWithAlpha(accent,.45));
+      const radii=comparison.map(x=>x.id===entry.id?5:3);
+      const chart=new Chart(hctx,{type:'line',data:{labels,datasets:[{label:`${entry.type} pace`,data,borderColor:colorWithAlpha(accent,.72),backgroundColor:colorWithAlpha(accent,.10),pointBackgroundColor:pointColors,pointBorderColor:pointColors,pointRadius:radii,tension:.25,fill:true,borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{reverse:true,grid:{color:grid},ticks:{color:muted,callback:v=>fmtSplit(v)},title:{display:true,text:'pace /500m (lower is faster)',color:muted}},x:{grid:{display:false},ticks:{color:muted}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>fmtSplit(c.raw)+'/500m'}}}}});
+      detailChartInstances.push(chart);
+    }
+  });
+}
+
+/* ============================= NAV ============================= */
+document.getElementById('tabbar').addEventListener('click', (e)=>{
+  const btn = e.target.closest('button[data-tab]');
+  if(!btn) return;
+  state.currentTab = btn.dataset.tab;
+  saveState();
+  render();
+});
+document.getElementById('syncIndicator').addEventListener('click', ()=>{ if(state.profile){ state.currentTab='settings'; saveState(); render(); } });
+document.getElementById('themeToggleBtn').addEventListener('click', ()=>{
+  const order = ['light','dark','auto'];
+  const next = order[(order.indexOf(state.theme)+1) % order.length];
+  state.theme = next;
+  saveState();
+  applyTheme();
+});
+
+applyTheme();
+if(state.profile){ rebuildCalibrationFromLog(); saveState(); }
+render();
+startAutoSyncManager();
+if(state.profile && state.profile.c2Token && state.profile.c2AutoSync!==false){
+  maybeAutoSync('startup', true);
+}
+</script>
+</body>
+</html>

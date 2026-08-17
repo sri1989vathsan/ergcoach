@@ -1,0 +1,45 @@
+{
+  "name": "ErgCoach — Concept2 Training",
+  "short_name": "ErgCoach",
+  "description": "Adaptive Concept2 rowing coach with history-informed workout planning, individual workout analytics, automatic Logbook sync, data import/export, calendar, themes and PM5 handoff.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f7f6",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./",
+  "lang": "en",
+  "categories": [
+    "fitness",
+    "health",
+    "sports"
+  ],
+  "prefer_related_applications": false
+}
